@@ -1,0 +1,25 @@
+{
+  "name": "YASH BEER SHOP Management",
+  "short_name": "YASH BEER SHOP",
+  "description": "Secure Beer Shop Management System",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f5f0",
+  "theme_color": "#0c513d",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
