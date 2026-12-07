@@ -33,3 +33,16 @@
 @keyframes successPop{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes stickerFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-6px) scale(1.015)}}
 @media(max-width:680px){.sale-success-card{min-height:440px;padding:26px 18px}.sale-success-image{height:220px}.success-sticker{height:210px;width:170px}.sale-success-card h2{font-size:21px}.sale-success-card strong{font-size:29px}}
+
+/* Light navigation inspired by the dashboard reference */
+.sidebar{background:#fff;color:#26372e;border-right:1px solid #e8ece6;box-shadow:4px 0 22px rgba(28,48,36,.035)}
+.brand{border-bottom:1px solid #edf0eb}
+.brand b{color:#20332a}
+.brand small{color:#7d8b82}
+.brand-mark{background:#e6f5ed;color:#0c875b}
+.nav-label{color:#98a39b}
+.nav-item{color:#526158}
+.nav-item:hover,.nav-item.active{background:#e8f5ed;color:#08784f}
+.nav-item.active{box-shadow:inset 3px 0 #0e9861}
+.user-chip{border-top:1px solid #edf0eb}
+.user-chip small{color:#819087}
