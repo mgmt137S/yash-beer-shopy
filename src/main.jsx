@@ -8,7 +8,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY):null;
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
-const dateTime=v=>new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+const dateTime=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}):'Time unavailable'};
 const relative=(v,now=Date.now())=>{const t=Date.parse(v);if(!Number.isFinite(t))return 'Time unavailable';const m=Math.max(0,Math.floor((now-t)/60000));return m<1?'Now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' hour'+(Math.floor(m/60)===1?'':'s')+' ago':Math.floor(m/1440)+' days ago'};
 const cases=(qty,cap)=>({cases:Math.floor((qty||0)/cap),loose:(qty||0)%cap});
 const stockState=(qty,low,reorder)=>qty===0?'Out of Stock':qty<=reorder?'Reorder':qty<=low?'Low Stock':'OK';
@@ -46,7 +46,7 @@ function App(){
     supabase.rpc('get_server_time')
    ]);
    for(const x of [p,b,s,si,e,sc,st,pr,fs,tp,tm])if(x.error)throw x.error;
-   setProducts(p.data||[]);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setScanner(sc.data);setSetup(st.data);setProfile(pr.data);setFridgeSummary(fs.data);setTotalProfit(Number(tp.data||0));if(tm.data)setServerNow(new Date(tm.data).getTime());if(fs.data?.complimentary_stock!==undefined)setComplimentaryInput(String(fs.data.complimentary_stock));
+   setProducts(p.data||[]);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setScanner(sc.data);setSetup(st.data);setProfile(pr.data);setFridgeSummary(fs.data);setTotalProfit(Number(tp.data||0));if(tm.data){const trustedMs=Date.parse(tm.data);if(Number.isFinite(trustedMs))setServerNow(trustedMs)}if(fs.data?.complimentary_stock!==undefined)setComplimentaryInput(String(fs.data.complimentary_stock));
   }catch(e){fail(e)}finally{setLoading(false)}
  },[session]);
  useEffect(()=>{if(!supabase){setLoading(false);return}supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
