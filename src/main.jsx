@@ -15,10 +15,10 @@ const stockState=(qty,low,reorder)=>qty===0?'Out of Stock':qty<=reorder?'Reorder
 const productStickers={
  'Tuborg-500':0,'Tuborg-650':1,'Kingfisher-500':2,'Kingfisher-650':3,
  'Haywards 2000-500':4,'Haywards 2000-650':5,'Budweiser-500':6,'Budweiser-650':7,
- 'Carlsberg-500':8,'Carlsberg-650':9,'Haywards 5000-500':10,'Orange-180':11
+ 'Carlsberg-500':8,'Carlsberg-650':9,'Haywards 5000-500':10,'Orange-180':11,'London Pilsner-500':'london'
 };
 const stickerFor=p=>productStickers[`${p.brand}-${p.size_ml}`]??null;
-const stickerStyle=i=>({backgroundImage:"url('/products/beer-stickers.webp')",backgroundSize:'400% 300%',backgroundPosition:`${(i%4)/3*100}% ${Math.floor(i/4)/2*100}%`});
+const stickerStyle=i=>i==='london'?{backgroundImage:"url('/products/london-pilsner-500.webp')",backgroundSize:'contain',backgroundPosition:'center'}:{backgroundImage:"url('/products/beer-stickers.webp')",backgroundSize:'400% 300%',backgroundPosition:`${(i%4)/3*100}% ${Math.floor(i/4)/2*100}%`};
 const nav=[['Dashboard',LayoutDashboard],['Godown Inventory',Warehouse],['Transfer Stock',ArrowLeftRight],['Scanner Test',ScanBarcode],['Reports',ChartNoAxesCombined],['Expenses',Wallet]];
 function App(){
  const [authMode,setAuthMode]=useState('login');
