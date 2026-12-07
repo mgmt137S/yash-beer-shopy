@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
 import { LayoutDashboard, Beer, Package, Warehouse, ArrowLeftRight, ChartNoAxesCombined, Settings, LogOut, ScanBarcode, Plus, Search, RefreshCw, AlertTriangle, CheckCircle2, XCircle, Wallet, TrendingUp, Boxes, Menu, X, CalendarDays, CircleDollarSign, ShieldCheck, Activity, ChevronRight, LoaderCircle, FlaskConical } from 'lucide-react';
 import './style.css';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 
 const URL=import.meta.env.VITE_SUPABASE_URL;
 const KEY=import.meta.env.VITE_SUPABASE_ANON_KEY;
