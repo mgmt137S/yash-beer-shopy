@@ -4,9 +4,9 @@ A responsive Beer Shop Management application built with React, Vite and Supabas
 
 ## Features
 - Secure email/password login with database-backed roles.
-- Dashboard for sales, gross profit, expenses and net profit.
-- Separate fridge and godown inventory.
-- Barcode scanner diagnostic mode (no stock or sale changes).
+- Dashboard with total product profit, expenses and live latest sales.
+- Godown inventory shown in full cases; fridge stock remains internal for barcode sales.
+- Simplified scanner status test and automatic barcode sales with a short success popup.
 - Barcode sale through an atomic Postgres function with idempotency.
 - Opening stock setup, godown purchase and transfer workflows.
 - Expense entry and business reports.
