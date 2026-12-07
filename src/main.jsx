@@ -69,7 +69,6 @@ function App(){
    const {data,error}=await supabase.rpc('get_fridge_stock_summary');
    if(error)throw error;
    setFridgeSummary(data);
-   setComplimentaryInput(String(data?.complimentary_stock??0));
   }catch(e){fail(e)}
  },[session]);
  const refreshServerClock=useCallback(async()=>{
@@ -99,7 +98,7 @@ function App(){
  const units=todayItems.reduce((a,i)=>a+Number(i.quantity),0);
  const filtered=products.filter(p=>(p.name+' '+p.barcode).toLowerCase().includes(search.toLowerCase()));
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
- const trustedNowMs=()=>serverClockRef.current.serverMs?serverClockRef.current.serverMs+(performance.now()-serverClockRef.current.perfMs):null;
+ const trustedNowMs=()=>{void clockTick;return serverClockRef.current.serverMs?serverClockRef.current.serverMs+(performance.now()-serverClockRef.current.perfMs):null};
  const serverNowMs=trustedNowMs();
  const trustedDate=serverNowMs?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(serverNowMs)):null;
  const trustedParts=serverNowMs?Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(serverNowMs)).map(x=>[x.type,x.value])):{};
