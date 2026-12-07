@@ -46,3 +46,8 @@
 .nav-item.active{box-shadow:inset 3px 0 #0e9861}
 .user-chip{border-top:1px solid #edf0eb}
 .user-chip small{color:#819087}
+
+.sale-success-overlay.closing{animation:successFadeOut .18s ease-in forwards}
+.sale-success-card.closing{animation:successShrink .18s ease-in forwards}
+@keyframes successFadeOut{to{opacity:0}}
+@keyframes successShrink{to{opacity:0;transform:translateY(12px) scale(.96)}}
