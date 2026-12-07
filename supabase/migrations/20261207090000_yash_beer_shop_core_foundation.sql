@@ -1,0 +1,8 @@
+-- This migration records the schema already applied to the connected Supabase project.
+-- It is intended for a new database only. Do not apply it again to the active database.
+-- See the live project migration history and README for the connected project source of truth.
+-- 12 RLS-enabled public tables, 13 preconfigured products and 26 inventory balance rows.
+-- Core RPCs: initialize_opening_stock, record_barcode_sale, add_godown_stock,
+-- transfer_to_fridge, add_expense, log_scanner_diagnostic, update_scanner_settings,
+-- update_product_admin, get_business_report, get_system_health.
+-- Full baseline SQL has been applied to project ggcryfbrmvdgaslwdife.
