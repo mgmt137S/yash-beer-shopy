@@ -62,7 +62,7 @@ function App(){
  async function logout(){await supabase.auth.signOut();setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
  async function doScan(raw,diagnostic=true,manual=false){
-  const prepared=scanner?.prefix&&raw.startsWith(scanner.prefix)?raw.slice(scanner.prefix.length):raw;const code=prepared.replace(/\\s/g,'');if(!code)return;
+  const prepared=scanner?.prefix&&raw.startsWith(scanner.prefix)?raw.slice(scanner.prefix.length):raw;const code=prepared.replace(/\s/g,'');if(!code)return;
   if(code.length<(scanner?.min_length||8)||code.length>(scanner?.max_length||18)){setScanResult({ok:false,raw,code,message:'Barcode length invalid'});if(diagnostic)invoke('log_scanner_diagnostic',{p_event_type:'invalid_input',p_barcode:code,p_product_id:null,p_details:{length:code.length}}).catch(()=>{});return}
   const now=Date.now();if(!diagnostic&&!manual&&lastScan.current.code===code&&now-lastScan.current.at<1200)return;if(!diagnostic&&!manual)lastScan.current={code,at:now};
   const product=products.find(p=>p.barcode===code);
