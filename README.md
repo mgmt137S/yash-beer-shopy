@@ -42,3 +42,7 @@ The connected Supabase project is the source of truth. Its schema contains produ
 
 ## Product photos
 Use genuine product photos supplied by the shop. Current catalogue cards use clean placeholders until images are matched and optimized.
+
+
+## Database security layout
+Internal write routines are kept in the non-exposed `private` schema. The app calls public `SECURITY INVOKER` wrappers that check the signed-in shop profile and role. Anonymous execute access is revoked. The live Supabase database is the source of truth; the migration note in this repo is not a replayable full SQL export.
