@@ -1,23 +1,48 @@
 # YASH BEER SHOP Management System
 
-Responsive shop-management web application built with React, Vite and Supabase.
+A responsive Beer Shop Management application built with React, Vite and Supabase.
 
-## Current implementation
-- Supabase email/password authentication and database-backed roles
-- Dashboard with real sales, gross profit, expenses and net profit
-- Fridge and godown inventory views
-- Barcode scanner diagnostic (diagnostic mode never creates a sale)
-- Idempotent barcode sales through the existing Postgres RPC
-- One-time opening stock setup through the existing locked RPC
-- Godown purchase and fridge transfer workflows
-- Expense entry, reporting views and protected scanner settings
+## Features
+- Secure email/password login with database-backed roles.
+- Dashboard for sales, gross profit, expenses and net profit.
+- Separate fridge and godown inventory.
+- Barcode scanner diagnostic mode (no stock or sale changes).
+- Barcode sale through an atomic Postgres function with idempotency.
+- Opening stock setup, godown purchase and transfer workflows.
+- Expense entry and business reports.
+- Super Admin scanner settings and catalogue controls.
+- Supabase Realtime for shared shop updates.
 
 ## Local development
-1. Install Node.js 20+ on a supported operating system.
-2. Copy `.env.example` to `.env.local` and fill in the Supabase URL and publishable key.
-3. Run `npm install`, then `npm run dev`.
+1. Use a supported OS and current browser. Windows 7 / 32-bit is obsolete and cannot be considered safe for a production login.
+2. Install Node.js 20 or later.
+3. Copy `.env.example` to `.env.local`.
+4. Run `npm install`, then `npm run dev`.
 
-The app requires HTTPS in deployment. Never put a Supabase service-role key in browser code.
+The app uses only the public Supabase publishable key in the browser. Never put a service-role or secret key in the frontend.
 
-## Browser support
-Windows 7 / 32-bit systems are obsolete and modern browsers may no longer receive security updates. Do not weaken HTTPS or authentication for compatibility. Use a supported Windows version and current browser for secure operation.
+## Deployment
+Netlify build command: `npm run build`
+Publish directory: `dist`
+Required environment variables:
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+
+The Netlify SPA redirect is included in `netlify.toml`.
+
+## Accounts
+Only these emails are allowed by the Supabase Auth trigger:
+- sAdmin@gmail.com — Super Admin
+- mgmt.retailhub@gmail.com — Management
+
+Create the accounts through the app signup flow or secure Supabase invitation. The app does not create or store passwords.
+
+## Database
+The connected Supabase project is the source of truth. Its schema contains products, inventory balances, sales and price snapshots, expenses, purchases, stock ledger, scanner settings/events, setup state and audit logs. All public-schema tables have RLS enabled.
+
+## Product photos
+Use genuine product photos supplied by the shop. Current catalogue cards use clean placeholders until images are matched and optimized.
+
+
+## Database security layout
+Internal write routines are kept in the non-exposed `private` schema. The app calls public `SECURITY INVOKER` wrappers that check the signed-in shop profile and role. Anonymous execute access is revoked. The live Supabase database is the source of truth; the migration note in this repo is not a replayable full SQL export.

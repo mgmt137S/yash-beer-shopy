@@ -1,3 +1,3 @@
-// Supabase publishable keys are designed for browser use. Row-level security protects all business data.
-export const SUPABASE_URL = 'https://jnpzmstfkroybwtlmudg.supabase.co';
-export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_XljTiPVDJzHBvPdzGBY9qg_xu67FNQJ';
+// Public Supabase client settings. Safe to expose with Row Level Security enabled.
+export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ggcryfbrmvdgaslwdife.supabase.co';
+export const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_UZPqmU6bRWTryKGGkiR9gw_aOhB-bpI';

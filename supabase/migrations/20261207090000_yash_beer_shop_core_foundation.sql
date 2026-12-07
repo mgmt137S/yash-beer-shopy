@@ -1,0 +1,16 @@
+-- Full baseline installation notes for YASH BEER SHOP.
+-- The live active Supabase database has been installed and verified separately.
+-- Public tables: profiles, products, inventory_balances, stock_movements, purchases,
+-- sales, sale_items, expenses, system_setup, scanner_settings, scanner_events, audit_logs.
+-- Tables are protected by RLS. Product seed data and atomic inventory functions live
+-- in the active Supabase project's migration history.
+-- Security hardening applied after foundation:
+-- 1. revoke public/anon execute from the Auth trigger.
+-- 2. index actor/product foreign keys.
+-- 3. move 10 SECURITY DEFINER business implementations into the non-exposed private schema.
+-- 4. expose only SECURITY INVOKER wrappers in public, with profile/role checks.
+-- 5. grant execute to authenticated; revoke from public and anon.
+-- 6. barcode sale uses unique idempotency key with ON CONFLICT DO NOTHING.
+-- Current project reference: ggcryfbrmvdgaslwdife
+-- WARNING: This repository file is a tracking summary, not a full replayable migration.
+-- Apply schema changes through the Supabase project migration history; never reset the live DB.
