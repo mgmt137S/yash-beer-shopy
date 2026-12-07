@@ -5,9 +5,7 @@ import { LayoutDashboard, Beer, Package, Warehouse, ArrowLeftRight, ChartNoAxesC
 import './style.css';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 
-const URL=import.meta.env.VITE_SUPABASE_URL;
-const KEY=import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase=URL&&KEY?createClient(URL,KEY):null;
+const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY):null;
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 const dateTime=v=>new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
