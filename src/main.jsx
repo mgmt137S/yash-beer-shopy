@@ -85,7 +85,7 @@ function App(){
   if(!scanner?.enabled||!scanner?.auto_sale){say('Automatic barcode sale is disabled in scanner settings');return;}
   const now=Date.now();
   if(scanInFlight.current)return;
-  if(lastAcceptedScan.current.code===code&&now-lastAcceptedScan.current.at<1200)return;
+  if(lastAcceptedScan.current.code===code&&now-lastAcceptedScan.current.at<500)return;
   scanInFlight.current=true;lastAcceptedScan.current={code,at:now};setScanBusy(true);
   try{
    const result=await invoke('record_barcode_sale',{p_barcode:code,p_idempotency_key:crypto.randomUUID()});
