@@ -119,3 +119,7 @@
 .sale-success-card.failed .success-eyebrow,.sale-success-card.failed strong{color:#b72d36}
 .success-check.failed{background:#fff0ef;color:#b72d36;box-shadow:0 0 0 5px #fff0ef55}
 @media(max-width:560px){.sale-success-overlay{inset:10px 10px auto 10px;justify-content:center}.sale-success-card{width:100%;max-width:360px}}
+
+.queue-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.queue-actions .tiny{white-space:nowrap}
+.fridge-reminder .simple-row{margin-top:4px}
