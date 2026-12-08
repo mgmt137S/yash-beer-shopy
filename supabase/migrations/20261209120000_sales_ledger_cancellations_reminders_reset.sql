@@ -536,7 +536,8 @@ BEGIN
     'purchases',(SELECT count(*) FROM public.purchases),
     'stock_movements',(SELECT count(*) FROM public.stock_movements),
     'scanner_events',(SELECT count(*) FROM public.scanner_events),
-    'fridge_daily_openings',(SELECT count(*) FROM public.fridge_daily_openings)
+    'fridge_daily_openings',(SELECT count(*) FROM public.fridge_daily_openings),
+    'cancelled_scan_keys',(SELECT count(*) FROM private.cancelled_scan_keys)
   ) INTO v_counts;
 
   DELETE FROM private.sale_cancellations;
@@ -565,7 +566,8 @@ BEGIN
          jsonb_build_object('cleared',v_counts,'new_data_epoch',v_epoch,'catalogue_preserved',true,'configuration_preserved',true));
 
   RETURN jsonb_build_object('reset',true,'data_epoch',v_epoch,'cleared',v_counts,
-                            'preserved',jsonb_build_array('products','barcodes','prices','case_capacity','profiles','auth','scanner_settings','fridge_reminder_settings','storage_images'));
+                            'preserved',jsonb_build_array('products','barcodes','prices','case_capacity','profiles','auth','scanner_settings','fridge_reminder_settings','storage_images'),
+                            'remaining_cancelled_scan_markers',(SELECT count(*) FROM private.cancelled_scan_keys));
 END;
 $function$;
 
