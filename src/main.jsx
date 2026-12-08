@@ -25,7 +25,7 @@ function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
  const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[saleKey,setSaleKey]=useState(null),[salePopup,setSalePopup]=useState(null),[date,setDate]=useState(today()),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[customStart,setCustomStart]=useState(today()),[customEnd,setCustomEnd]=useState(today()),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(null),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[totalProfit,setTotalProfit]=useState(null),[serverNow,setServerNow]=useState(Date.now()),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState('');
- const scanRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),scanInFlight=useRef(false),salePopupTimer=useRef(null),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),authCheckInFlight=useRef(null),authEventSequence=useRef(0);
+ const scanRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),scanInFlight=useRef(false),salePopupTimer=useRef(null),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0);
  const admin=profile?.role==='super_admin';
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
@@ -49,28 +49,39 @@ function App(){
     if(!pr.data)throw new Error('Your staff profile could not be found. Please sign in again.');
     setProducts(p.data||[]);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);profileLoadedRef.current=true;
 
-    // Optional panels load independently. Their failure must not hide the working Dashboard.
-    const optional=await Promise.allSettled([
-     supabase.from('scanner_settings').select('*').eq('id',true).maybeSingle(),
-     supabase.rpc('get_fridge_stock_summary'),
-     supabase.rpc('get_total_profit'),
-     supabase.rpc('get_server_time')
-    ]);
-    const optionalFailures=[];
-    const readOptional=(result,label)=>{
-     if(result.status!=='fulfilled'){optionalFailures.push(label);return undefined}
-     if(result.value?.error){optionalFailures.push(label);return undefined}
-     return result.value.data;
-    };
-    const scannerData=readOptional(optional[0],'scanner settings');
-    const fridgeData=readOptional(optional[1],'fridge summary');
-    const profitData=readOptional(optional[2],'total profit');
-    const serverTimeData=readOptional(optional[3],'server clock');
-    if(scannerData!==undefined)setScanner(scannerData);
-    if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
-    if(profitData!==undefined)setTotalProfit(Number(profitData||0));
-    if(serverTimeData){const trustedMs=Date.parse(serverTimeData);if(Number.isFinite(trustedMs))setServerNow(trustedMs)}
-    if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
+    // Optional panels load in the background and never delay initial Dashboard rendering.
+    if(!optionalInFlight.current){
+     optionalInFlight.current=true;
+     (async()=>{
+      try{
+       const optional=await Promise.allSettled([
+        supabase.from('scanner_settings').select('*').eq('id',true).maybeSingle(),
+        supabase.rpc('get_fridge_stock_summary'),
+        supabase.rpc('get_total_profit'),
+        supabase.rpc('get_server_time')
+       ]);
+       const optionalFailures=[];
+       const readOptional=(result,label)=>{
+        if(result.status!=='fulfilled'){optionalFailures.push(label);return undefined}
+        if(result.value?.error){optionalFailures.push(label);return undefined}
+        return result.value.data;
+       };
+       const scannerData=readOptional(optional[0],'scanner settings');
+       const fridgeData=readOptional(optional[1],'fridge summary');
+       const profitData=readOptional(optional[2],'total profit');
+       const serverTimeData=readOptional(optional[3],'server clock');
+       if(scannerData!==undefined)setScanner(scannerData);
+       if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
+       if(profitData!==undefined)setTotalProfit(Number(profitData||0));
+       if(serverTimeData){const trustedMs=Date.parse(serverTimeData);if(Number.isFinite(trustedMs))setServerNow(trustedMs)}
+       if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
+      }catch(optionalError){
+       setError('Optional shop panels could not be refreshed. Core shop data is still available. '+describeConnectionError(optionalError));
+      }finally{
+       optionalInFlight.current=false;
+      }
+     })();
+    }
     return true;
    }catch(e){
     setError(describeConnectionError(e));
