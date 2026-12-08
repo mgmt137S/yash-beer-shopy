@@ -9,7 +9,7 @@ export function formatIndiaDateTime(value) {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
-  }).format(date);
+  }).format(date).replace(/\\b(am|pm)\\b/gi, (marker) => marker.toUpperCase());
 }
 
 export function formatIndiaHour(hour) {
