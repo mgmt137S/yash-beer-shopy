@@ -53,3 +53,15 @@
 @keyframes successShrink{to{opacity:0;transform:translateY(12px) scale(.96)}}
 
 .fridge-reminder{justify-content:flex-start;background:#fff5dc;color:#835800;border:1px solid #f1dfb6}.fridge-reminder span{margin-left:auto;font-size:11px}.simple-row small.block{display:block;margin-top:4px}.summary-strip span{display:flex;align-items:center;gap:5px}.summary-strip b{margin-left:3px}@media(max-width:560px){.fridge-reminder{align-items:flex-start;flex-wrap:wrap}.fridge-reminder span{width:100%;margin-left:26px}}
+
+
+/* Recoverable startup and error state */
+.startup-error {
+  width: min(92vw, 460px);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.startup-error h2 { margin: 0; }
+.startup-error p { margin: 0; line-height: 1.55; }
