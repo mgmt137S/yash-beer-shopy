@@ -61,3 +61,12 @@ test('offline sale cancellation request survives reload and is excluded from nor
   assert.equal((await reopenedQueue.cancelRequests())[0].cancel_requested_at, '2026-12-08T10:00:20.000Z');
   assert.equal((await reopenedQueue.cancelRequests())[0].data_epoch, 'epoch-1');
 });
+
+
+test('server confirmation cannot delete a concurrently requested local cancellation', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-race', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z' });
+  await queue.requestCancel('scan-race', '2026-12-08T10:00:15.000Z');
+  assert.equal(await queue.removeIfPending('scan-race'), false);
+  assert.equal((await queue.cancelRequests()).length, 1);
+});
