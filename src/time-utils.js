@@ -3,7 +3,9 @@ export function formatIndiaDateTime(value) {
   if (!Number.isFinite(date.getTime())) return 'Time unavailable';
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
-    dateStyle: 'medium',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
