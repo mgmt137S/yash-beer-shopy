@@ -402,7 +402,7 @@ BEGIN
   END IF;
   WITH daily AS (
     SELECT (s.created_at AT TIME ZONE 'Asia/Kolkata')::date sale_day,
-      sum(s.total_amount) day_sales,sum(s.total_cost) day_cost,count(*) transactions,
+      sum(s.total_amount) day_sales,sum(s.total_cost) day_cost,count(distinct s.id) transactions,
       COALESCE(sum(i.quantity),0) units
     FROM public.sales s LEFT JOIN public.sale_items i ON i.sale_id=s.id
     WHERE s.status='completed'
