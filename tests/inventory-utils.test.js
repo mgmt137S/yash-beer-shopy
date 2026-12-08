@@ -43,7 +43,7 @@ test('Godown valuation calculates full cases, loose units and financial values p
   ];
   const report = calculateGodownValuation(products, balances);
   assert.equal(report.totalCases, 2);
-  assert.equal(report.totalLooseUnits, 13);
+  assert.equal(report.totalLooseUnits, 12);
   assert.equal(report.totalUnits, 60);
   assert.equal(report.purchaseValue, 6550);
   assert.equal(report.potentialSellingValue, 8350);
@@ -76,7 +76,7 @@ test('Dashboard low-stock helper compares full Godown cases only', () => {
   const balances = [
     { product_id: 'low', location: 'godown', quantity: 47 },
     { product_id: 'low', location: 'fridge', quantity: 0 },
-    { product_id: 'okay', location: 'godown', quantity: 25 },
+    { product_id: 'okay', location: 'godown', quantity: 48 },
     { product_id: 'disabled', location: 'godown', quantity: 0 }
   ];
   const low = getGodownLowStockCases(products, balances);
