@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS private.sale_cancellations (
 );
 ALTER TABLE private.sale_cancellations ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS private.cancelled_scan_keys (
+  idempotency_key uuid PRIMARY KEY,
+  data_epoch uuid NOT NULL,
+  scanned_at timestamptz NOT NULL,
+  requested_at timestamptz NOT NULL,
+  actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE private.cancelled_scan_keys ENABLE ROW LEVEL SECURITY;
+
 -- Keep the currently displayed total profit exactly unchanged at migration time.
 INSERT INTO private.profit_ledger(event_key,event_type,amount,note)
 SELECT 'legacy-opening-balance','opening_balance',
@@ -173,6 +183,10 @@ BEGIN
   END IF;
   IF p_idempotency_key IS NULL OR p_barcode IS NULL OR btrim(p_barcode)='' THEN
     RAISE EXCEPTION 'Barcode and idempotency key are required';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_idempotency_key::text,0));
+  IF EXISTS (SELECT 1 FROM private.cancelled_scan_keys WHERE idempotency_key=p_idempotency_key AND data_epoch=v_epoch) THEN
+    RETURN jsonb_build_object('duplicate',true,'cancelled',true,'status','cancelled','idempotency_key',p_idempotency_key);
   END IF;
 
   INSERT INTO public.sales(idempotency_key,total_amount,total_cost,actor_id,created_at,status,source)
@@ -300,7 +314,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION private.cancel_sale(p_sale_id uuid,p_reason text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION private.cancel_sale(p_sale_id uuid,p_reason text DEFAULT NULL,p_requested_at timestamptz DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -311,6 +325,7 @@ DECLARE
   it record;
   v_profit numeric(14,2);
   v_now timestamptz := clock_timestamp();
+  v_cancel_time timestamptz := COALESCE(p_requested_at,clock_timestamp());
 BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid())) THEN
     RAISE EXCEPTION 'Not authorized';
@@ -321,7 +336,7 @@ BEGIN
     RETURN jsonb_build_object('duplicate',true,'sale_id',p_sale_id,'status','cancelled');
   END IF;
   IF s.status<>'completed' THEN RAISE EXCEPTION 'Only completed sales can be cancelled'; END IF;
-  IF v_now<s.created_at OR v_now>s.created_at+interval '3 minutes' THEN
+  IF v_cancel_time<s.created_at OR v_cancel_time>s.created_at+interval '3 minutes' THEN
     RAISE EXCEPTION 'The 3-minute sale cancellation window has expired';
   END IF;
   SELECT COALESCE(sum(line_total-line_cost),0)::numeric(14,2) INTO v_profit
@@ -348,7 +363,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.cancel_sale(p_sale_id uuid,p_reason text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.cancel_sale(p_sale_id uuid,p_reason text DEFAULT NULL,p_requested_at timestamptz DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path TO ''
@@ -357,7 +372,64 @@ BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid())) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  RETURN private.cancel_sale(p_sale_id,p_reason);
+  RETURN private.cancel_sale(p_sale_id,p_reason,p_requested_at);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.cancel_pending_scan(
+  p_idempotency_key uuid,p_data_epoch uuid,p_scanned_at timestamptz,p_requested_at timestamptz,p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_epoch uuid;
+  s public.sales%rowtype;
+  v_result jsonb;
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid())) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  IF p_idempotency_key IS NULL OR p_scanned_at IS NULL OR p_requested_at IS NULL THEN
+    RAISE EXCEPTION 'Scan ID, scan time and cancellation request time are required';
+  END IF;
+  IF p_requested_at<p_scanned_at OR p_requested_at>p_scanned_at+interval '3 minutes' THEN
+    RAISE EXCEPTION 'The cancellation request must be made within 3 minutes of the scan';
+  END IF;
+  SELECT data_epoch INTO v_epoch FROM public.system_setup WHERE id=true FOR SHARE;
+  IF p_data_epoch IS NULL OR p_data_epoch IS DISTINCT FROM v_epoch THEN
+    RAISE EXCEPTION 'This pending scan belongs to an older business period';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_idempotency_key::text,0));
+  SELECT * INTO s FROM public.sales WHERE idempotency_key=p_idempotency_key FOR UPDATE;
+  IF FOUND THEN
+    IF s.created_at<>p_scanned_at THEN
+      RAISE EXCEPTION 'The scan timestamp does not match its saved transaction';
+    END IF;
+    v_result:=private.cancel_sale(s.id,COALESCE(p_reason,'Offline pending sale cancelled'),p_requested_at);
+    RETURN v_result||jsonb_build_object('cancelled',true,'resolved_existing_sale',true);
+  END IF;
+  INSERT INTO private.cancelled_scan_keys(idempotency_key,data_epoch,scanned_at,requested_at,actor_id)
+  VALUES(p_idempotency_key,v_epoch,p_scanned_at,p_requested_at,(SELECT auth.uid()))
+  ON CONFLICT(idempotency_key) DO NOTHING;
+  RETURN jsonb_build_object('cancelled',true,'sale_created',false,'idempotency_key',p_idempotency_key);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.cancel_pending_scan(
+  p_idempotency_key uuid,p_data_epoch uuid,p_scanned_at timestamptz,p_requested_at timestamptz,p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path TO ''
+AS $function$
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid())) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  RETURN private.cancel_pending_scan(p_idempotency_key,p_data_epoch,p_scanned_at,p_requested_at,p_reason);
 END;
 $function$;
 
@@ -468,6 +540,7 @@ BEGIN
   ) INTO v_counts;
 
   DELETE FROM private.sale_cancellations;
+  DELETE FROM private.cancelled_scan_keys;
   DELETE FROM private.profit_ledger;
   DELETE FROM public.sale_items;
   DELETE FROM public.sales;
@@ -513,7 +586,8 @@ GRANT EXECUTE ON FUNCTION private.get_total_profit() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.set_total_profit_baseline(numeric) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.record_barcode_sale_at(text,uuid,timestamptz,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.record_manual_sale(uuid,integer,timestamptz,uuid,uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION private.cancel_sale(uuid,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.cancel_sale(uuid,text,timestamptz) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.cancel_pending_scan(uuid,uuid,timestamptz,timestamptz,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.set_product_fridge_reminder(uuid,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.get_business_report(date,date) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.reset_business_data(text) TO authenticated;
@@ -522,20 +596,23 @@ REVOKE ALL ON FUNCTION private.get_total_profit() FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.set_total_profit_baseline(numeric) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.record_barcode_sale_at(text,uuid,timestamptz,uuid) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.record_manual_sale(uuid,integer,timestamptz,uuid,uuid) FROM PUBLIC,anon;
-REVOKE ALL ON FUNCTION private.cancel_sale(uuid,text) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION private.cancel_sale(uuid,text,timestamptz) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION private.cancel_pending_scan(uuid,uuid,timestamptz,timestamptz,text) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.set_product_fridge_reminder(uuid,boolean) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.get_business_report(date,date) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION private.reset_business_data(text) FROM PUBLIC,anon;
 
 GRANT EXECUTE ON FUNCTION public.record_barcode_sale_at(text,uuid,timestamptz,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_manual_sale(uuid,integer,timestamptz,uuid,uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.cancel_sale(uuid,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.cancel_sale(uuid,text,timestamptz) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.cancel_pending_scan(uuid,uuid,timestamptz,timestamptz,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_product_fridge_reminder(uuid,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.reset_business_data(text) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.record_barcode_sale_at(text,uuid,timestamptz,uuid) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION public.record_manual_sale(uuid,integer,timestamptz,uuid,uuid) FROM PUBLIC,anon;
-REVOKE ALL ON FUNCTION public.cancel_sale(uuid,text) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.cancel_sale(uuid,text,timestamptz) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.cancel_pending_scan(uuid,uuid,timestamptz,timestamptz,text) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION public.set_product_fridge_reminder(uuid,boolean) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION public.reset_business_data(text) FROM PUBLIC,anon;
 
