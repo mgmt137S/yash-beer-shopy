@@ -103,6 +103,17 @@ export function createOfflineQueue(storage) {
       return [...rows].sort((a, b) => String(a.scanned_at).localeCompare(String(b.scanned_at)));
     },
     async pending() { return (await this.all()).filter((row) => row.status === 'pending'); },
+    async cancelRequests() { return (await this.all()).filter((row) => row.status === 'cancel_requested'); },
+    async requestCancel(id, requestedAt = new Date().toISOString()) {
+      const rows = await storage.getScans();
+      const item = rows.find((row) => row.id === id);
+      if (!item) throw new Error('Pending scan was not found in local storage.');
+      if (item.status === 'cancel_requested') return item;
+      if (!['pending', 'failed'].includes(item.status)) throw new Error('This scan can no longer be cancelled locally.');
+      const updated = { ...item, status: 'cancel_requested', cancel_requested_at: requestedAt, last_error: null };
+      await storage.putScan(updated);
+      return updated;
+    },
     async remove(id) { await storage.deleteScan(id); },
     async markFailed(id, message) {
       const rows = await storage.getScans();
