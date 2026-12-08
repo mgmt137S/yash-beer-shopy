@@ -203,9 +203,11 @@ function App(){
     for(const scan of queued){
      if(!navigator.onLine)break;
      try{
-      const {error}=await supabase.rpc('record_barcode_sale_at',{p_barcode:scan.barcode,p_idempotency_key:scan.id,p_scanned_at:scan.scanned_at});
+      if(!setup?.data_epoch||!scan.data_epoch||scan.data_epoch!==setup.data_epoch){await offlineQueue.markFailed(scan.id,'This saved scan belongs to an older or unknown business period. It will not be uploaded.');continue}
+      const {data,error}=await supabase.rpc('record_barcode_sale_at',{p_barcode:scan.barcode,p_idempotency_key:scan.id,p_scanned_at:scan.scanned_at,p_data_epoch:scan.data_epoch});
       if(error)throw error;
       await offlineQueue.remove(scan.id);completed++;
+      if(!data?.duplicate&&page!=='Scanner Test'){const product=products.find(p=>p.id===scan.product_id)||products.find(p=>p.barcode===scan.barcode);if(product)showScanPopup({kind:'success',ok:true,heading:'SALE SUCCESSFUL',product,amount:Number(data?.amount??data?.total_amount??product.selling_price),message:'Sale recorded · Fridge stock deducted'})}
      }catch(e){if(isTemporarySyncFailure(e))break;await offlineQueue.markFailed(scan.id,e?.message||String(e))}
     }
     await reloadPendingScans();
@@ -247,10 +249,10 @@ function App(){
   if(!product){showScanPopup({kind:'failed',ok:false,heading:'SCAN FAILED',message:'Barcode not recognized in the current product catalogue'});if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'unknown_barcode',p_barcode:code,p_product_id:null,p_details:{source:'sales_scanner'}}).catch(()=>{});return}
    const scannedAt=new Date().toISOString();const key=createScanId();
   try{
-   await offlineQueue.enqueue({id:key,barcode:code,product_id:product?.id||null,product_name:product?.name||null,scanned_at:scannedAt,status:'pending'});
+   await offlineQueue.enqueue({id:key,barcode:code,product_id:product.id,product_name:product.name,scanned_at:scannedAt,data_epoch:setup?.data_epoch||null,status:'pending'});
    await reloadPendingScans();setScanBusy(true);
-   if(!navigator.onLine||offlineMode)say('Scan safely saved on this laptop. It will sync when internet returns.');
-   else say('Scan saved locally. Syncing sale…');
+   if(!navigator.onLine||offlineMode){showScanPopup({kind:'pending',ok:true,heading:'SAVED OFFLINE',product,message:'Pending Sync · saved on this laptop'});say('Scan safely saved on this laptop. It will sync when internet returns.')}
+   else {showScanPopup({kind:'pending',ok:true,heading:'PROCESSING SALE',product,message:'Barcode recognized · saving transaction'});say('Scan saved locally. Syncing sale…')}
    if(navigator.serviceWorker?.controller)requestBackgroundScanSync();
    if(navigator.onLine&&!offlineMode)syncPendingScans();
   }catch(e){fail(new Error('The scan could not be saved to this laptop. '+(e?.message||String(e))))}
