@@ -269,6 +269,7 @@ BEGIN
   UPDATE public.inventory_balances SET quantity=quantity-p_quantity,updated_at=clock_timestamp()
   WHERE product_id=p.id AND location='fridge' AND quantity>=p_quantity;
   IF NOT FOUND THEN RAISE EXCEPTION 'Insufficient Fridge stock for %',p.name; END IF;
+  PERFORM private.snapshot_fridge_daily_opening();
   v_total:=round(p.selling_price*p_quantity,2);
   v_cost:=round(p.purchase_cost*p_quantity,2);
   INSERT INTO public.sale_items(sale_id,product_id,quantity,selling_price_snapshot,purchase_cost_snapshot,line_total,line_cost)
