@@ -4,8 +4,9 @@ import { createClient } from '@supabase/supabase-js';
 import { LayoutDashboard, Beer, Package, Warehouse, ArrowLeftRight, ChartNoAxesCombined, Settings, LogOut, ScanBarcode, Plus, Search, RefreshCw, AlertTriangle, CheckCircle2, XCircle, Wallet, TrendingUp, Boxes, Menu, X, CalendarDays, CircleDollarSign, ShieldCheck, Activity, ChevronRight, LoaderCircle, FlaskConical } from 'lucide-react';
 import './style.css';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
+import { createTimeoutFetch, withTimeout, describeConnectionError } from './startup-utils.js';
 
-const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY):null;
+const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:createTimeoutFetch(15000)}}):null;
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 const dateTime=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}):'Time unavailable'};
@@ -22,35 +23,111 @@ const stickerStyle=i=>({backgroundPosition:`${(i%4)/3*100}% ${Math.floor(i/4)/3*
 const nav=[['Dashboard',LayoutDashboard],['Godown Inventory',Warehouse],['Transfer Stock',ArrowLeftRight],['Scanner Test',ScanBarcode],['Reports',ChartNoAxesCombined],['Expenses',Wallet]];
 function App(){
  const [authMode,setAuthMode]=useState('login');
- const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
- const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[saleKey,setSaleKey]=useState(null),[salePopup,setSalePopup]=useState(null),[date,setDate]=useState(today()),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[customStart,setCustomStart]=useState(today()),[customEnd,setCustomEnd]=useState(today()),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(null),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[totalProfit,setTotalProfit]=useState(0),[serverNow,setServerNow]=useState(Date.now()),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState('');
- const scanRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),scanInFlight=useRef(false),salePopupTimer=useRef(null);
+ const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
+ const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[saleKey,setSaleKey]=useState(null),[salePopup,setSalePopup]=useState(null),[date,setDate]=useState(today()),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[customStart,setCustomStart]=useState(today()),[customEnd,setCustomEnd]=useState(today()),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(null),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[totalProfit,setTotalProfit]=useState(null),[serverNow,setServerNow]=useState(Date.now()),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState('');
+ const scanRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),scanInFlight=useRef(false),salePopupTimer=useRef(null),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),authCheckInFlight=useRef(null),authEventSequence=useRef(0);
  const admin=profile?.role==='super_admin';
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
  const refresh=useCallback(async()=>{
-  if(!supabase||!session)return;
-  setError('');
-  try{
-   const [p,b,s,si,e,sc,st,pr,fs,tp,tm]=await Promise.all([
-    supabase.from('products').select('*').eq('is_active',true).order('brand').order('size_ml'),
-    supabase.from('inventory_balances').select('*'),
-    supabase.from('sales').select('*').order('created_at',{ascending:false}).limit(150),
-    supabase.from('sale_items').select('*'),
-    supabase.from('expenses').select('*').order('expense_date',{ascending:false}).limit(500),
-    supabase.from('scanner_settings').select('*').eq('id',true).maybeSingle(),
-    supabase.from('system_setup').select('*').eq('id',true).maybeSingle(),
-    supabase.from('profiles').select('*').eq('id',session.user.id).single(),
-    supabase.rpc('get_fridge_stock_summary'),
-    supabase.rpc('get_total_profit'),
-    supabase.rpc('get_server_time')
-   ]);
-   for(const x of [p,b,s,si,e,sc,st,pr,fs,tp,tm])if(x.error)throw x.error;
-   setProducts(p.data||[]);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setScanner(sc.data);setSetup(st.data);setProfile(pr.data);setFridgeSummary(fs.data);setTotalProfit(Number(tp.data||0));if(tm.data){const trustedMs=Date.parse(tm.data);if(Number.isFinite(trustedMs))setServerNow(trustedMs)}if(fs.data?.complimentary_stock!==undefined)setComplimentaryInput(String(fs.data.complimentary_stock));
-  }catch(e){fail(e)}finally{setLoading(false)}
+  if(!supabase||!session)return false;
+  if(refreshInFlight.current)return refreshInFlight.current;
+  const task=(async()=>{
+   if(!profileLoadedRef.current)setLoading(true);
+   setError('');
+   try{
+    const [p,b,s,si,e,st,pr]=await withTimeout(Promise.all([
+     supabase.from('products').select('*').eq('is_active',true).order('brand').order('size_ml'),
+     supabase.from('inventory_balances').select('*'),
+     supabase.from('sales').select('*').order('created_at',{ascending:false}).limit(150),
+     supabase.from('sale_items').select('*'),
+     supabase.from('expenses').select('*').order('expense_date',{ascending:false}).limit(500),
+     supabase.from('system_setup').select('*').eq('id',true).maybeSingle(),
+     supabase.from('profiles').select('*').eq('id',session.user.id).single()
+    ]),22000,'Essential shop data');
+    for(const x of [p,b,s,si,e,st,pr])if(x.error)throw x.error;
+    if(!pr.data)throw new Error('Your staff profile could not be found. Please sign in again.');
+    setProducts(p.data||[]);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);profileLoadedRef.current=true;
+
+    // Optional panels load independently. Their failure must not hide the working Dashboard.
+    const optional=await Promise.allSettled([
+     supabase.from('scanner_settings').select('*').eq('id',true).maybeSingle(),
+     supabase.rpc('get_fridge_stock_summary'),
+     supabase.rpc('get_total_profit'),
+     supabase.rpc('get_server_time')
+    ]);
+    const optionalFailures=[];
+    const readOptional=(result,label)=>{
+     if(result.status!=='fulfilled'){optionalFailures.push(label);return undefined}
+     if(result.value?.error){optionalFailures.push(label);return undefined}
+     return result.value.data;
+    };
+    const scannerData=readOptional(optional[0],'scanner settings');
+    const fridgeData=readOptional(optional[1],'fridge summary');
+    const profitData=readOptional(optional[2],'total profit');
+    const serverTimeData=readOptional(optional[3],'server clock');
+    if(scannerData!==undefined)setScanner(scannerData);
+    if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
+    if(profitData!==undefined)setTotalProfit(Number(profitData||0));
+    if(serverTimeData){const trustedMs=Date.parse(serverTimeData);if(Number.isFinite(trustedMs))setServerNow(trustedMs)}
+    if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
+    return true;
+   }catch(e){
+    setError(describeConnectionError(e));
+    return false;
+   }finally{
+    setLoading(false);
+    refreshInFlight.current=null;
+   }
+  })();
+  refreshInFlight.current=task;
+  return task;
  },[session]);
- useEffect(()=>{if(!supabase){setLoading(false);return}supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
- useEffect(()=>{if(session)refresh();else{setProfile(null);setLoading(false)}},[session,refresh]);
+ const retryAuth=useCallback(async()=>{
+  if(!supabase){setAuthReady(true);return false}
+  if(authCheckInFlight.current)return authCheckInFlight.current;
+  const task=(async()=>{
+   setAuthReady(false);setAuthError('');
+   const eventVersion=authEventSequence.current;
+   try{
+    const result=await withTimeout(supabase.auth.getSession(),10000,'Authentication check');
+    if(result.error)throw result.error;
+    if(authEventSequence.current===eventVersion)setSession(result.data.session);
+    setAuthError('');
+    return true;
+   }catch(e){
+    setAuthError(describeConnectionError(e));
+    return false;
+   }finally{
+    setAuthReady(true);
+    authCheckInFlight.current=null;
+   }
+  })();
+  authCheckInFlight.current=task;
+  return task;
+ },[]);
+ useEffect(()=>{
+  if(!supabase){setLoading(false);setAuthReady(true);return}
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+   authEventSequence.current+=1;
+   setSession(nextSession);
+   setAuthReady(true);
+   setAuthError('');
+  });
+  retryAuth();
+  return()=>subscription.unsubscribe();
+ },[retryAuth]);
+ useEffect(()=>{
+  if(session){profileLoadedRef.current=false;setProfile(null);refresh()}
+  else{profileLoadedRef.current=false;setProfile(null);setLoading(false)}
+ },[session,refresh]);
+ useEffect(()=>{
+  const handleOffline=()=>setSyncStatus('OFFLINE');
+  const handleOnline=()=>{if(session)refresh();else retryAuth()};
+  window.addEventListener('offline',handleOffline);
+  window.addEventListener('online',handleOnline);
+  return()=>{window.removeEventListener('offline',handleOffline);window.removeEventListener('online',handleOnline)};
+ },[session,refresh,retryAuth]);
  useEffect(()=>{if(!session)return;const channel=supabase.channel('shop-live').on('postgres_changes',{event:'*',schema:'public',table:'sales'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'inventory_balances'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'expenses'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'stock_movements'},()=>refresh()).on('postgres_changes',{event:'*',schema:'public',table:'fridge_settings'},()=>refresh()).subscribe(status=>setSyncStatus(status));return()=>supabase.removeChannel(channel)},[session,refresh]);
  useEffect(()=>{if(!session)return;const tick=()=>setServerNow(v=>v+60000);const id=setInterval(tick,60000);const refreshIfActive=()=>{if(document.visibilityState==='visible')refresh()};window.addEventListener('focus',refreshIfActive);document.addEventListener('visibilitychange',refreshIfActive);const poll=setInterval(()=>{if(document.visibilityState==='visible')refresh()},600000);return()=>{clearInterval(id);clearInterval(poll);window.removeEventListener('focus',refreshIfActive);document.removeEventListener('visibilitychange',refreshIfActive)}},[session,refresh]);
  useEffect(()=>{if(page!=='Admin Panel'||!admin)return;supabase.rpc('get_system_health').then(({data,error})=>{if(error)fail(error);else setHealth(data)})},[page,admin]);
@@ -90,16 +167,19 @@ function App(){
  async function saveTotalProfit(e){e.preventDefault();setBusy(true);try{await invoke('set_total_profit_baseline',{p_amount:Number(profitInput)});setProfitInput('');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function saveProduct(e){e.preventDefault();if(!productEdit)return;setBusy(true);try{await invoke('update_product_admin',{p_product_id:productEdit.id,p_selling_price:Number(productEdit.selling_price),p_purchase_cost:Number(productEdit.purchase_cost),p_barcode:productEdit.barcode,p_fridge_low_stock:Number(productEdit.fridge_low_stock),p_fridge_reorder_stock:Number(productEdit.fridge_reorder_stock),p_godown_low_stock:Number(productEdit.godown_low_stock),p_godown_reorder_stock:Number(productEdit.godown_reorder_stock)});say('Product settings saved');setProductEdit(null);await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  const productCard=(p,loc)=>{const q=bal(p.id,loc),c=cases(q,p.case_capacity),state=stockState(q,p[loc+'_low_stock'],p[loc+'_reorder_stock']);return <article className="product-card" key={p.id}><div className="product-art">{stickerFor(p)!==null?<div className="product-sticker" role="img" aria-label={p.name} style={stickerStyle(stickerFor(p))}/>:<><Package size={34}/><span>{p.brand}</span></>}</div><div className="product-title">{p.name}</div><div className="muted">{p.size_ml} ml · {p.case_capacity} bottles per case</div><div className="quantity"><b>{loc==='godown'?c.cases:q}</b> {loc==='godown'?'cases':'bottles'}</div><div className={'status '+state.toLowerCase().replaceAll(' ','-')}>{state}</div><div className="muted">Value {money(q*p.purchase_cost)}</div></article>};
- if(!supabase)return <div className="setup-screen"><div className="login-card"><h1>YASH BEER SHOP</h1><p>Supabase configuration is not set yet.</p><p className="muted">Deployment needs VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.</p></div></div>;
+ if(!supabase)return <div className="setup-screen"><div className="login-card"><h1>YASH BEER SHOP</h1><p>Supabase configuration is not set yet.</p><p className="muted">Production connection settings are unavailable. Contact the administrator.</p></div></div>;
+ if(!authReady)return <div className="loading" role="status"><LoaderCircle className="spin"/> Checking your secure login…</div>;
+ if(authError)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Could not verify your login</h2><p>{authError}</p><button className="primary full" onClick={retryAuth}>Retry connection</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut().catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setAuthError('');setAuthReady(true)}}>Return to sign in</button></section></div>;
  if(!session)return <div className="login-screen"><form className="login-card" onSubmit={login}><div className="brand-mark"><Beer/></div><p className="eyebrow">SHOP MANAGEMENT SYSTEM</p><h1>YASH BEER SHOP</h1><p className="muted">{authMode==='signup'?'Create an approved staff account':'Sign in to your business workspace'}</p>{notice&&<div className="alert success">{notice}</div>}{error&&<div className="alert error">{error}</div>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button className="primary full" disabled={busy}>{busy?(authMode==='signup'?'Creating…':'Signing in…'):(authMode==='signup'?'Create approved account':'Sign in securely')}</button><button type="button" className="secondary full auth-switch" onClick={()=>setAuthMode(authMode==='signup'?'login':'signup')}>{authMode==='signup'?'Back to sign in':'First time? Create account'}</button><small>Only the two email addresses approved for YASH BEER SHOP can register. Choose your own password; no default password is created.</small></form></div>;
- if(loading||!profile)return <div className="loading"><LoaderCircle className="spin"/> Loading your shop…</div>;
+ if(loading)return <div className="loading" role="status"><LoaderCircle className="spin"/> Loading your shop securely…</div>;
+ if(!profile)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Your shop data could not be loaded</h2><p>{error||'The dashboard could not verify the required shop data.'}</p><button className="primary full" onClick={refresh}>Retry loading shop</button><button className="secondary full" onClick={retryAuth}>Re-check login session</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut().catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setError('');setAuthReady(true)}}>Sign out and sign in again</button></section></div>;
  const pageTitle=page==='Dashboard'?'Dashboard':page;
  return <div className="app-shell">
   <aside className={'sidebar '+(mobileOpen?'open':'')}><div className="brand"><div className="brand-mark"><Beer/></div><div><b>YASH BEER SHOP</b><small>Management system</small></div><button className="icon-btn mobile-close" onClick={()=>setMobileOpen(false)}><X/></button></div><div className="nav-label">WORKSPACE</div>{nav.map(([n,Icon])=><button key={n} className={'nav-item '+(page===n?'active':'')} onClick={()=>{setPage(n);setMobileOpen(false)}}><Icon size={19}/><span>{n}</span></button>)}{admin&&<><div className="nav-label">ADMINISTRATION</div><button className={'nav-item '+(page==='Admin Panel'?'active':'')} onClick={()=>{setPage('Admin Panel');setMobileOpen(false)}}><ShieldCheck size={19}/><span>Admin Panel</span></button><button className={'nav-item '+(page==='Scanner Settings'?'active':'')} onClick={()=>{setPage('Scanner Settings');setMobileOpen(false)}}><Settings size={19}/><span>Scanner Settings</span></button></>}<div className="sidebar-bottom"><div className="user-chip"><div className="avatar">{profile.email?.[0]?.toUpperCase()}</div><div><b>{profile.email}</b><small>{admin?'Super Admin':'Management'}</small></div></div><button className="nav-item" onClick={logout}><LogOut size={18}/> Sign out</button></div></aside>
   <main className="main"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileOpen(true)}><Menu/></button><div><div className="eyebrow">YASH BEER SHOP / WORKSPACE</div><h1>{pageTitle}</h1></div><div className="top-actions">{syncStatus==='SUBSCRIBED'?<><span className="live-dot"/> <span className="muted">Live sync</span></>:<><span className="muted">{syncStatus==='CHANNEL_ERROR'?'Sync error':'Connecting…'}</span></>}<button className="icon-btn" onClick={refresh}><RefreshCw size={18}/></button><span className="date-pill"><CalendarDays size={16}/>{date}</span></div></header>
   {error&&<div className="alert error"><AlertTriangle size={17}/>{error}<button onClick={()=>setError('')}>×</button></div>}{notice&&<div className="alert success"><CheckCircle2 size={17}/>{notice}</div>}
   {!setup?.initialized&&<div className="alert warning"><AlertTriangle size={18}/> Initial opening stock setup is pending. Complete full-case opening stock setup before scanning sales.</div>}
-  {page==='Dashboard'&&<><div className="welcome-row"><div><h2>Good day, {profile.email?.split('@')[0]}</h2><p className="muted">Here’s your shop performance for the selected day.</p></div><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></div><section className="stats-grid"><div className="stat-card dark"><div className="stat-head">TOTAL SALES <CircleDollarSign/></div><div className="stat-value">{money(total)}</div><div className="stat-foot">{units} units sold · {todaySales.length} transactions</div></div><div className="stat-card profit-feature"><div className="stat-head">TOTAL PROFIT <TrendingUp/></div><div className="stat-value green">{money(totalProfit)}</div><div className="stat-foot">Admin baseline + subsequent sale profit</div></div><div className="stat-card"><div className="stat-head">EXPENSES <Wallet/></div><div className="stat-value red">{money(expenseTotal)}</div><div className="stat-foot">Recorded expenses for this day</div></div></section>{lowGodown.length>0&&<section className="panel"><div className="panel-head"><div><h3>Low stock reminder</h3><p className="muted">Godown stock at or below the Admin threshold</p></div><AlertTriangle className="red"/></div>{lowGodown.map(p=><div className="simple-row" key={p.id}><span><b>{p.name}</b><small className="block muted">Minimum threshold: {p.godown_low_stock} bottles</small></span><strong className="red">{bal(p.id,'godown')} bottles · Low Stock</strong></div>)}</section>}{showFridgeReminder&&<section className="alert warning fridge-reminder"><AlertTriangle size={18}/><b>Add Stock to Fridge</b><span>Evening reminder · 8:30 PM–10:00 PM IST</span></section>}<div className="content-grid dashboard-content"><section className="panel"><div className="panel-head"><div><h3>Latest sales</h3><p className="muted">Confirmed transactions · newest first</p></div>{syncStatus==='SUBSCRIBED'&&<span className="live-tag"><i/> LIVE</span>}</div>{sales.slice(0,8).length?sales.slice(0,8).map(s=>{const line=items.find(i=>i.sale_id===s.id),p=products.find(p=>p.id===line?.product_id);return <div className="sale-row" key={s.id}><div className="sale-icon">{p&&stickerFor(p)!==null?<div className="sale-sticker" aria-hidden="true" style={stickerStyle(stickerFor(p))}/>:<Beer/>}</div><div className="sale-desc"><b>{p?.name||'Sale'}</b><small>{p?.size_ml||''} ml · {dateTime(s.created_at)}</small></div><div className="sale-price"><b>{money(s.total_amount)}</b><small>{relative(s.created_at,serverNow)}</small></div></div>}):<div className="empty"><Boxes/><b>No sales yet</b><span>Completed barcode sales will appear here.</span></div>}</section></div></>}
+  {page==='Dashboard'&&<><div className="welcome-row"><div><h2>Good day, {profile.email?.split('@')[0]}</h2><p className="muted">Here’s your shop performance for the selected day.</p></div><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></div><section className="stats-grid"><div className="stat-card dark"><div className="stat-head">TOTAL SALES <CircleDollarSign/></div><div className="stat-value">{money(total)}</div><div className="stat-foot">{units} units sold · {todaySales.length} transactions</div></div><div className="stat-card profit-feature"><div className="stat-head">TOTAL PROFIT <TrendingUp/></div><div className="stat-value green">{totalProfit===null?'Unavailable':money(totalProfit)}</div><div className="stat-foot">Admin baseline + subsequent sale profit</div></div><div className="stat-card"><div className="stat-head">EXPENSES <Wallet/></div><div className="stat-value red">{money(expenseTotal)}</div><div className="stat-foot">Recorded expenses for this day</div></div></section>{lowGodown.length>0&&<section className="panel"><div className="panel-head"><div><h3>Low stock reminder</h3><p className="muted">Godown stock at or below the Admin threshold</p></div><AlertTriangle className="red"/></div>{lowGodown.map(p=><div className="simple-row" key={p.id}><span><b>{p.name}</b><small className="block muted">Minimum threshold: {p.godown_low_stock} bottles</small></span><strong className="red">{bal(p.id,'godown')} bottles · Low Stock</strong></div>)}</section>}{showFridgeReminder&&<section className="alert warning fridge-reminder"><AlertTriangle size={18}/><b>Add Stock to Fridge</b><span>Evening reminder · 8:30 PM–10:00 PM IST</span></section>}<div className="content-grid dashboard-content"><section className="panel"><div className="panel-head"><div><h3>Latest sales</h3><p className="muted">Confirmed transactions · newest first</p></div>{syncStatus==='SUBSCRIBED'&&<span className="live-tag"><i/> LIVE</span>}</div>{sales.slice(0,8).length?sales.slice(0,8).map(s=>{const line=items.find(i=>i.sale_id===s.id),p=products.find(p=>p.id===line?.product_id);return <div className="sale-row" key={s.id}><div className="sale-icon">{p&&stickerFor(p)!==null?<div className="sale-sticker" aria-hidden="true" style={stickerStyle(stickerFor(p))}/>:<Beer/>}</div><div className="sale-desc"><b>{p?.name||'Sale'}</b><small>{p?.size_ml||''} ml · {dateTime(s.created_at)}</small></div><div className="sale-price"><b>{money(s.total_amount)}</b><small>{relative(s.created_at,serverNow)}</small></div></div>}):<div className="empty"><Boxes/><b>No sales yet</b><span>Completed barcode sales will appear here.</span></div>}</section></div></>}
   {page==='Godown Inventory'&&<><div className="section-intro"><div><h2>Godown inventory</h2><p className="muted">All stock held in the godown · purchase-cost valuation</p></div><button className="orange" onClick={()=>document.getElementById('add-stock')?.scrollIntoView({behavior:'smooth'})}><Plus size={18}/> ADD NEW STOCK</button></div><div className="summary-strip"><span>Total inventory value <b>{money(products.reduce((a,p)=>a+bal(p.id,'godown')*Number(p.purchase_cost),0))}</b></span><span>{products.length} products</span><span>{products.reduce((a,p)=>a+Math.floor(bal(p.id,'godown')/p.case_capacity),0)} full cases</span></div><div className="product-grid">{filtered.map(p=>productCard(p,'godown'))}</div><section className="panel form-panel" id="add-stock"><h3>Add new stock</h3><form className="form-grid" onSubmit={addStock}><label>Product<select required value={stockForm.product_id} onChange={e=>{const p=products.find(p=>p.id===e.target.value);setStockForm({...stockForm,product_id:e.target.value,unit_cost:p?.purchase_cost||''})}}><option value="">Choose product</option>{products.map(p=><option value={p.id}>{p.name}</option>)}</select></label><label>Cases<input type="number" min="0" step="1" value={stockForm.cases} onChange={e=>setStockForm({...stockForm,cases:e.target.value})}/></label><label>Purchase cost / unit<input type="number" min="0" step=".01" value={stockForm.unit_cost} onChange={e=>setStockForm({...stockForm,unit_cost:e.target.value})}/></label><label>Supplier<input value={stockForm.supplier} onChange={e=>setStockForm({...stockForm,supplier:e.target.value})}/></label><label>Invoice reference<input value={stockForm.invoice_reference} onChange={e=>setStockForm({...stockForm,invoice_reference:e.target.value})}/></label><label className="wide">Notes<input value={stockForm.notes} onChange={e=>setStockForm({...stockForm,notes:e.target.value})}/></label><button className="orange" disabled={busy||!admin}>{busy?'Saving…':'Confirm stock purchase'}</button>{!admin&&<small>Only Super Admin can add godown stock.</small>}</form></section></>}
   {page==='Transfer Stock'&&<><section className="panel"><div className="panel-head"><div><h2>Fridge Stock Summary</h2><p className="muted">Read-only stock snapshot · {fridgeSummary?.business_date||today()}</p></div><Boxes/></div><div className="summary-strip"><span>Opening Stock Today <b>{fridgeSummary?.opening_stock_today??0} bottles</b></span><span>Current Available <b>{fridgeSummary?.current_fridge_stock??0} bottles</b></span><span>Complimentary Stock <b>{fridgeSummary?.complimentary_stock??0} bottles</b></span></div></section><section className="panel form-panel"><h2>Transfer stock to fridge</h2><p className="muted">Transfer moves stock only; it does not create a sale.</p><form className="form-grid" onSubmit={transfer}><label>Product<select required value={transferForm.product_id} onChange={e=>setTransferForm({...transferForm,product_id:e.target.value})}><option value="">Choose product</option>{products.map(p=><option value={p.id}>{p.name} · available {Math.floor(bal(p.id,'godown')/p.case_capacity)} cases</option>)}</select></label><label>Cases<input type="number" min="0" step="1" value={transferForm.cases} onChange={e=>setTransferForm({...transferForm,cases:e.target.value})}/></label><button className="primary" disabled={busy||!setup?.initialized}>{busy?'Transferring…':'Confirm transfer'}</button>{!setup?.initialized&&<small>Complete one-time opening stock setup first.</small>}</form></section></>}
   {page==='Scanner Test'&&<section className="panel scanner-test"><div className="panel-head"><div><h2>Scanner test</h2><p className="muted">Diagnostic mode only — it never creates a sale or changes stock.</p></div><FlaskConical/></div><div className="scanner-status-card"><span className="status-indicator waiting"/><div><b>{scanner?.enabled?'Ready to Scan':'Scanner Disabled'}</b><small>{scanner?.enabled?'Waiting for scanner input · physical USB connection cannot be verified by the browser':'Enable barcode scanning in Scanner Settings to begin'}</small></div></div><form onSubmit={e=>{e.preventDefault();doScan(scanText,true)}} className="scan-form"><input ref={scanRef} autoFocus value={scanText} onChange={e=>setScanText(e.target.value)} placeholder="Scan any product barcode here" inputMode="numeric"/><button className="primary">TEST BARCODE</button></form>{scanResult&&<div className={'scan-result large '+(scanResult.ok?'good':'bad')}>{scanResult.ok?<CheckCircle2/>:<XCircle/>}<div><b>{scanResult.message}</b><small>Raw: {scanResult.raw} · Normalized: {scanResult.code}</small>{scanResult.product&&<small>{scanResult.product.name} · {scanResult.product.size_ml} ml · {money(scanResult.product.selling_price)}</small>}</div></div>}<p className="muted small">A successful test identifies the product only. It never creates a sale or changes stock.</p></section>}
@@ -122,5 +202,11 @@ function ScannerSettings({scanner,invoke,refresh,say,fail,busy,setBusy}){
  const toggle=(key,label,desc)=><label className="toggle-row"><span><b>{label}</b><small>{desc}</small></span><input type="checkbox" checked={!!s[key]} onChange={e=>setS({...s,[key]:e.target.checked})}/></label>;
  return <section className="panel form-panel"><div className="panel-head"><div><h2>Scanner settings</h2><p className="muted">Protected configuration · Super Admin only</p></div><ShieldCheck/></div><div className="diagnostic-grid"><div><span className="eyebrow">MODEL</span><b>ATPOS AT-1100LW</b></div><div><span className="eyebrow">INPUT STATUS</span><b>Keyboard input ready for testing</b></div><div><span className="eyebrow">LAST SCAN</span><b>Available in diagnostics</b></div><div><span className="eyebrow">CONNECTION</span><b>Physical USB status not detectable</b></div></div><form onSubmit={save}>{toggle('enabled','Enable barcode scanning','Allow barcode scans in the application.')}{toggle('auto_sale','Automatic sale after valid scan','A valid scan commits one fridge sale.')}{toggle('sound_enabled','Sound feedback','Browser sound may be restricted by device settings.')}{toggle('auto_focus','Automatic scanner focus','Keep the diagnostic field ready for scanning.')}{toggle('success_notifications','Success notifications','Show a confirmation after database commit.')}<div className="form-grid"><label>Input mode<select value={s.input_mode||'keyboard_wedge'} onChange={e=>setS({...s,input_mode:e.target.value})}><option value="keyboard_wedge">USB HID keyboard</option><option value="manual">Manual only</option></select></label><label>Suffix<select value={s.suffix||'Enter'} onChange={e=>setS({...s,suffix:e.target.value})}><option>Enter</option><option>Tab</option><option>None</option></select></label><label>Prefix<input value={s.prefix||''} onChange={e=>setS({...s,prefix:e.target.value})}/></label><label>Completion timeout (ms)<input type="number" min="30" max="2000" value={s.completion_timeout_ms||120} onChange={e=>setS({...s,completion_timeout_ms:e.target.value})}/></label><label>Minimum barcode length<input type="number" min="1" max="64" value={s.min_length||8} onChange={e=>setS({...s,min_length:e.target.value})}/></label><label>Maximum barcode length<input type="number" min="1" max="64" value={s.max_length||18} onChange={e=>setS({...s,max_length:e.target.value})}/></label></div><button className="primary" disabled={busy}>{busy?'Saving…':'Save scanner settings'}</button></form><div className="guide"><h3>AT-1100LW connection guide</h3><ol><li>Plug the wireless USB receiver into the laptop.</li><li>Switch on the scanner and check its battery.</li><li>Open Scanner Test and click the scan field.</li><li>Scan one of your product barcodes and check the complete digits.</li></ol><p className="muted">A browser can detect incoming keyboard characters, but cannot reliably confirm physical USB hardware connectivity.</p></div></section>
 }
-createRoot(document.getElementById('root')).render(<App/>);
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(err=>console.warn('Service worker registration failed',err)));}
+class ShopErrorBoundary extends React.Component {
+ constructor(props){super(props);this.state={failed:false}}
+ static getDerivedStateFromError(){return {failed:true}}
+ componentDidCatch(error,info){console.error('Shop UI rendering error',error,info)}
+ render(){if(this.state.failed)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>The shop screen hit an unexpected error</h2><p>Your saved business data is unchanged. Restart the app to recover.</p><button className="primary full" onClick={()=>window.location.reload()}>Restart app</button></section></div>;return this.props.children}
+}
+createRoot(document.getElementById('root')).render(<ShopErrorBoundary><App/></ShopErrorBoundary>);
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(registration=>registration.update().catch(err=>console.warn('Service worker update check failed',err))).catch(err=>console.warn('Service worker registration failed',err)));}
