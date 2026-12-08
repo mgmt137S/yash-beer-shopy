@@ -73,7 +73,7 @@ export function getGodownLowStockCases(products, balances) {
     .map((product) => {
       const capacity = Math.max(1, Number(product.case_capacity) || 1);
       const currentCases = Math.floor((stockByProduct.get(product.id) || 0) / capacity);
-      const thresholdCases = Math.floor(Math.max(0, Number(product.godown_low_stock) || 0) / capacity);
+      const thresholdCases = Math.ceil(Math.max(0, Number(product.godown_low_stock) || 0) / capacity);
       return { product, currentCases, thresholdCases };
     })
     .filter((row) => row.thresholdCases > 0 && row.currentCases <= row.thresholdCases);
