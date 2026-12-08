@@ -142,13 +142,13 @@ export function createOfflineQueue(storage) {
       const rows = await storage.getScans();
       const item = rows.find((row) => row.id === id);
       if (!item) return;
-      await storage.putScan({ ...item, status: 'failed', last_error: String(message || 'Sync failed'), attempts: Number(item.attempts || 0) + 1 });
+      await storage.putScan({ ...item, status: item.cancel_requested_at ? 'cancel_failed' : 'failed', last_error: String(message || 'Sync failed'), attempts: Number(item.attempts || 0) + 1 });
     },
     async retryFailed(id) {
       const rows = await storage.getScans();
       const item = rows.find((row) => row.id === id);
       if (!item) return;
-      await storage.putScan({ ...item, status: 'pending', last_error: null });
+      await storage.putScan({ ...item, status: item.cancel_requested_at ? 'cancel_requested' : 'pending', last_error: null });
     },
     async saveSnapshot(value) { await storage.saveSnapshot('shop-bootstrap', value); },
     async readSnapshot() { return storage.getSnapshot('shop-bootstrap'); },
