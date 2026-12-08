@@ -46,9 +46,9 @@ test('Godown valuation calculates full cases, loose units and financial values p
   assert.equal(report.totalLooseUnits, 13);
   assert.equal(report.totalUnits, 60);
   assert.equal(report.purchaseValue, 6550);
-  assert.equal(report.potentialSellingValue, 8110);
-  assert.equal(report.expectedProfit, 1560);
-  assert.equal(report.marginPercent, (1560 / 8110) * 100);
+  assert.equal(report.potentialSellingValue, 8350);
+  assert.equal(report.expectedProfit, 1800);
+  assert.equal(report.marginPercent, (1800 / 8350) * 100);
   assert.deepEqual(report.rows.map((row) => [row.cases, row.looseUnits]), [[2, 1], [0, 11]]);
 });
 
