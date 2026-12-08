@@ -85,3 +85,13 @@ test('Dashboard low-stock helper compares full Godown cases only', () => {
   assert.equal(low[0].currentCases, 1);
   assert.equal(low[0].thresholdCases, 2);
 });
+
+
+test('A partial-case Godown low-stock threshold rounds up to one full case', () => {
+  const rows = getGodownLowStockCases([
+    { id: 'a', case_capacity: 24, godown_low_stock: 12 }
+  ], [{ product_id: 'a', location: 'godown', quantity: 23 }]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].thresholdCases, 1);
+  assert.equal(rows[0].currentCases, 0);
+});
