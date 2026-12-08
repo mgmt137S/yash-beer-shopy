@@ -61,6 +61,22 @@ export function createIndexedDbStorage(indexedDBApi = globalThis.indexedDB) {
       const tx = db.transaction(SCAN_STORE, 'readwrite');
       return transactionResult(tx.objectStore(SCAN_STORE).delete(id), tx);
     },
+    async deleteScanIfPending(id) {
+      const db = await openDatabase(indexedDBApi);
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(SCAN_STORE, 'readwrite');
+        const store = tx.objectStore(SCAN_STORE);
+        let removed = false;
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result?.status === 'pending') { store.delete(id); removed = true; }
+        };
+        request.onerror = () => reject(request.error || new Error('Could not check pending scan state.'));
+        tx.oncomplete = () => resolve(removed);
+        tx.onerror = () => reject(tx.error || new Error('Could not atomically remove the confirmed sale.'));
+        tx.onabort = () => reject(tx.error || new Error('Confirmed sale queue transaction was aborted.'));
+      });
+    },
     async saveSnapshot(key, value) {
       const db = await openDatabase(indexedDBApi);
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
@@ -115,6 +131,13 @@ export function createOfflineQueue(storage) {
       return updated;
     },
     async remove(id) { await storage.deleteScan(id); },
+    async removeIfPending(id) {
+      if (storage.deleteScanIfPending) return storage.deleteScanIfPending(id);
+      const item = (await storage.getScans()).find((row) => row.id === id);
+      if (item?.status !== 'pending') return false;
+      await storage.deleteScan(id);
+      return true;
+    },
     async markFailed(id, message) {
       const rows = await storage.getScans();
       const item = rows.find((row) => row.id === id);
