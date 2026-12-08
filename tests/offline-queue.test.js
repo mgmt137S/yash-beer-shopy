@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createOfflineQueue } from '../src/offline-queue.js';
+
+function memoryStorage() {
+  const scans = new Map();
+  const snapshots = new Map();
+  return {
+    async putScan(item) { scans.set(item.id, structuredClone(item)); },
+    async getScans() { return [...scans.values()].map((item) => structuredClone(item)); },
+    async deleteScan(id) { scans.delete(id); },
+    async saveSnapshot(key, value) { snapshots.set(key, structuredClone(value)); },
+    async getSnapshot(key) { return structuredClone(snapshots.get(key) ?? null); }
+  };
+}
+
+test('offline scans persist exact timestamps and remain ordered', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-b', barcode: '12345678', scanned_at: '2026-12-08T10:00:02.345Z' });
+  await queue.enqueue({ id: 'scan-a', barcode: '12345679', scanned_at: '2026-12-08T10:00:01.123Z' });
+  const pending = await queue.pending();
+  assert.deepEqual(pending.map((item) => item.id), ['scan-a', 'scan-b']);
+  assert.equal(pending[1].scanned_at, '2026-12-08T10:00:02.345Z');
+});
+
+test('failed sync retains the scan for later retry', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-1', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z' });
+  await queue.markFailed('scan-1', 'No fridge stock available');
+  assert.equal((await queue.pending()).length, 0);
+  assert.equal((await queue.all())[0].last_error, 'No fridge stock available');
+  await queue.retryFailed('scan-1');
+  assert.equal((await queue.pending()).length, 1);
+});
+
+test('only server-confirmed scans are removed from the queue', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-1', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z' });
+  await queue.enqueue({ id: 'scan-2', barcode: '12345679', scanned_at: '2026-12-08T10:00:01.000Z' });
+  await queue.remove('scan-1');
+  assert.deepEqual((await queue.all()).map((item) => item.id), ['scan-2']);
+});
+
+test('cached shop bootstrap survives an app restart', async () => {
+  const storage = memoryStorage();
+  const firstPageQueue = createOfflineQueue(storage);
+  await firstPageQueue.saveSnapshot({ profile: { id: 'user-1' }, products: [{ id: 'beer-1' }] });
+  const restartedPageQueue = createOfflineQueue(storage);
+  assert.deepEqual(await restartedPageQueue.readSnapshot(), { profile: { id: 'user-1' }, products: [{ id: 'beer-1' }] });
+});
