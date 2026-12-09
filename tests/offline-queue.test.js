@@ -48,3 +48,37 @@ test('cached shop bootstrap survives an app restart', async () => {
   const restartedPageQueue = createOfflineQueue(storage);
   assert.deepEqual(await restartedPageQueue.readSnapshot(), { profile: { id: 'user-1' }, products: [{ id: 'beer-1' }] });
 });
+
+
+test('offline sale cancellation request survives reload and is excluded from normal sync queue', async () => {
+  const storage = memoryStorage();
+  const firstPageQueue = createOfflineQueue(storage);
+  await firstPageQueue.enqueue({ id: 'scan-cancel', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z', data_epoch: 'epoch-1' });
+  await firstPageQueue.requestCancel('scan-cancel', '2026-12-08T10:00:20.000Z');
+  const reopenedQueue = createOfflineQueue(storage);
+  assert.equal((await reopenedQueue.pending()).length, 0);
+  assert.equal((await reopenedQueue.cancelRequests()).length, 1);
+  assert.equal((await reopenedQueue.cancelRequests())[0].cancel_requested_at, '2026-12-08T10:00:20.000Z');
+  assert.equal((await reopenedQueue.cancelRequests())[0].data_epoch, 'epoch-1');
+});
+
+
+test('server confirmation cannot delete a concurrently requested local cancellation', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-race', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z' });
+  await queue.requestCancel('scan-race', '2026-12-08T10:00:15.000Z');
+  assert.equal(await queue.removeIfPending('scan-race'), false);
+  assert.equal((await queue.cancelRequests()).length, 1);
+});
+
+
+test('retrying a failed cancellation retries cancellation and never re-queues a sale', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'scan-cancel-failed', barcode: '12345678', scanned_at: '2026-12-08T10:00:00.000Z' });
+  await queue.requestCancel('scan-cancel-failed', '2026-12-08T10:00:20.000Z');
+  await queue.markFailed('scan-cancel-failed', 'Temporary cancellation failure');
+  assert.equal((await queue.all())[0].status, 'cancel_failed');
+  await queue.retryFailed('scan-cancel-failed');
+  assert.equal((await queue.pending()).length, 0);
+  assert.equal((await queue.cancelRequests()).length, 1);
+});

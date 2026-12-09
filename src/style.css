@@ -76,3 +76,50 @@
 .profit-stack>.panel{margin:0;padding:15px}
 .scan-queue-panel{margin-top:14px}
 .scan-queue-panel .simple-row{gap:12px}
+
+
+.dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.dashboard-kpis>.stat-card,.dashboard-kpis>.low-stock-compact{min-height:132px;margin:0}
+.dashboard-kpis .low-stock-compact{padding:14px 16px}
+.dashboard-kpis .low-stock-compact .panel-head{margin-bottom:7px}
+.dashboard-kpis .low-stock-compact .panel-head h3{font-size:13px;margin:0}
+.dashboard-kpis .low-stock-compact .panel-head p{font-size:10px;margin-top:3px}
+.low-stock-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid #f0f1ed;font-size:11px;line-height:1.25}
+.low-stock-line span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.low-stock-line strong{white-space:nowrap;font-size:11px}
+.valuation-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.valuation-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}
+.valuation-card span{display:block;color:#7b8580;font-size:10px;font-weight:700}
+.valuation-card b{display:block;font:800 clamp(16px,1.8vw,22px) Manrope;margin-top:8px;overflow-wrap:anywhere}
+.valuation-card small{display:block;color:#909a93;font-size:9px;margin-top:4px}
+.valuation-grid+.panel{max-width:none}
+.valuation-grid~.panel .table-wrap{margin-top:12px}
+.valuation-grid~.panel tfoot th{border-top:2px solid #dfe8df;color:#1c3327}
+@media(max-width:900px){.valuation-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dashboard-kpis>.stat-card,.dashboard-kpis>.low-stock-compact{min-height:118px;padding:12px}.dashboard-kpis .stat-value{font-size:19px}.low-stock-line{font-size:10px}.valuation-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.valuation-card{padding:11px}}
+
+
+.case-image{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 4px rgba(25,35,28,.10))}
+.product-art:has(.case-image){background:#faf9f5}
+.product-art:has(.case-image) span{display:none}
+.product-art:has(.case-image){min-height:105px}
+.sale-success-overlay{inset:16px 16px auto auto;display:flex;justify-content:flex-end;padding:0;background:transparent;backdrop-filter:none;pointer-events:none}
+.sale-success-card{width:min(340px,calc(100vw - 32px));min-height:0;display:grid;grid-template-columns:56px 1fr;grid-template-rows:auto auto auto auto;column-gap:14px;align-items:center;justify-items:start;text-align:left;padding:18px;border-radius:18px;animation:successPop .22s ease-out}
+.sale-success-card:before{width:160px;height:160px;top:-105px;right:-60px}
+.sale-success-image{grid-row:1/5;grid-column:1;width:56px;height:65px;display:grid;place-items:center;margin:0}
+.sale-success-image .success-sticker{transform:scale(.62);transform-origin:center}
+.success-check{position:absolute;top:10px;right:10px;width:30px;height:30px}
+.success-check svg{width:18px;height:18px}
+.success-eyebrow{font-size:9px;letter-spacing:1.2px;color:#0c8a58;font-weight:800;grid-column:2}
+.sale-success-card h2{font:800 17px Manrope;margin:2px 0;grid-column:2;max-width:220px;overflow-wrap:anywhere}
+.sale-success-card p{margin:0 0 3px;font-size:10px;color:#738078;grid-column:2}
+.sale-success-card strong{font:800 15px Manrope;color:#0d744e;grid-column:2}
+.success-caption{font-size:10px;color:#758179;line-height:1.4;grid-column:2}
+.sale-success-card.failed{background:linear-gradient(160deg,#fff 0%,#fff4f3 100%)}
+.sale-success-card.failed .success-eyebrow,.sale-success-card.failed strong{color:#b72d36}
+.success-check.failed{background:#fff0ef;color:#b72d36;box-shadow:0 0 0 5px #fff0ef55}
+@media(max-width:560px){.sale-success-overlay{inset:10px 10px auto 10px;justify-content:center}.sale-success-card{width:100%;max-width:360px}}
+
+.queue-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.queue-actions .tiny{white-space:nowrap}
+.fridge-reminder .simple-row{margin-top:4px}
