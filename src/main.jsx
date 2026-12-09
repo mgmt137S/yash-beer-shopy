@@ -269,9 +269,15 @@ function App(){
    return;
   }
   const product=products.find(p=>p.barcode===code);
-  setScanResult({ok:!!product,raw,code,product:product||null,message:product?'Product recognized':'Barcode saved locally; checking catalogue'});
+  const placeholderBarcode=!!product?.barcode_is_placeholder;
+  setScanResult({ok:!!product&&!placeholderBarcode,raw,code,product:product||null,message:placeholderBarcode?'Placeholder barcode · not valid for sales':product?'Product recognized':'Barcode saved locally; checking catalogue'});
   if(diagnostic){
-   if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:product?'diagnostic_success':'unknown_barcode',p_barcode:code,p_product_id:product?.id||null,p_details:{source:'scanner_test'}}).catch(()=>{});
+   if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:placeholderBarcode?'placeholder_barcode':product?'diagnostic_success':'unknown_barcode',p_barcode:code,p_product_id:product?.id||null,p_details:{source:'scanner_test'}}).catch(()=>{});
+   return;
+  }
+  if(placeholderBarcode){
+   showScanPopup({kind:'failed',ok:false,heading:'PLACEHOLDER BARCODE',product,message:'This temporary barcode cannot be used for sales. Replace it with the verified manufacturer barcode in Admin Panel.'});
+   say('Placeholder barcode blocked. No sale was recorded.');
    return;
   }
   if(!manual&&(!scanner?.enabled||!scanner?.auto_sale)){say('Scanner auto-sale is disabled');return}
