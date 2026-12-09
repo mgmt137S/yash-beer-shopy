@@ -1,14 +1,15 @@
 # Supabase database notes
 
-The linked Supabase project already contained the core YASH BEER SHOP schema before this frontend was started. The project was inspected before any changes; the existing product and inventory records were preserved.
+The connected Supabase project is the source of truth for the live YASH BEER SHOP application. The repository contains the tracked migration history under `supabase/migrations`; review migrations before applying them to any environment.
 
-The following additional migrations were applied to the connected project and should be tracked here as the project evolves:
+The live project has already been initialized and contains the core schema plus subsequent security, reporting, stock, scanner, offline-queue and reset migrations. Do not reset or recreate the live database from a partial schema export.
 
-- `20261207062942_yash_beer_shop_app_foundation` — scanner settings/events, expense RPC, scanner settings RPC, scanner diagnostic RPC.
-- `20261207063157_tighten_auth_and_idempotent_sales` — restricts new accounts to the two approved shop email addresses and makes barcode sale idempotency race-safe.
-- `20261207063313_add_aggregated_business_reports` — database-side date-range reports using Asia/Kolkata business dates.
-- `20261207063343_admin_catalogue_controls_and_setup_validation` — super-admin product price/barcode/threshold editing and stricter one-time opening-stock validation.
-- `20261207063410_clean_redundant_scanner_and_catalogue_policies` and `20261207063456_remove_redundant_scanner_settings_policy` — removes redundant RLS policies.
-- `20261207063515_add_admin_system_health_metrics` — admin-only database and Storage usage metrics.
+## Production safety
+- Keep the two existing shop login accounts and their database role profiles.
+- Never put a Supabase service-role or secret key in frontend code.
+- Keep public-schema row-level security and role-aware policies enabled.
+- Keep internal ledger tables and privileged routines in the non-exposed `private` schema.
+- Use reviewed migrations for schema changes and verify them with database checks after applying.
 
-Important: these migrations were applied to the already-existing connected Supabase project. The original core schema migration is not reconstructed in this repository yet. Do not reset or recreate the database from this folder. Use the connected project as the source of truth until a complete baseline migration is exported and reviewed.
+## Data reset
+The production database includes a Super Admin-only business-data reset routine. It clears transactional and stock activity while preserving account access and operational settings. Product catalogue removal is a separate operation and should only be performed intentionally by an authorized administrator.
