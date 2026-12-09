@@ -1,4 +1,4 @@
-const SW_VERSION='yash-beer-shop-shell-v3';
+const SW_VERSION='yash-beer-shop-shell-v4';
 const APP_SHELL=['/','/index.html','/manifest.webmanifest'];
 
 self.addEventListener('install',event=>event.waitUntil((async()=>{
