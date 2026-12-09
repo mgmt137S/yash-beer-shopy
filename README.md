@@ -39,6 +39,3 @@ The existing approved shop accounts are managed by Supabase Auth and the databas
 
 ## Database and security
 The connected Supabase project is the source of truth. It contains the application schema and migrations. Public tables use row-level security and role-aware policies; internal write routines are kept in the non-exposed `private` schema. Do not recreate or reset the live schema from a partial local export.
-
-## Product images
-The `public/products` and `public/icons` assets are application assets. Keep them in the repository unless the corresponding UI references are intentionally removed.
