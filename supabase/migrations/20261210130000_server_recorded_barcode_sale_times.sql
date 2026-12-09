@@ -1,5 +1,77 @@
 ALTER TABLE public.sales ADD COLUMN IF NOT EXISTS scanned_at timestamptz;
 ALTER TABLE public.sales ADD COLUMN IF NOT EXISTS recorded_at timestamptz;
+UPDATE public.sales SET recorded_at=created_at WHERE recorded_at IS NULL;
+UPDATE public.sales SET scanned_at=created_at WHERE source='scanner' AND scanned_at IS NULL;
+
+CREATE OR REPLACE FUNCTION private.record_manual_sale_at_hour(
+  p_product_id uuid,p_quantity integer,p_sold_at timestamptz,p_idempotency_key uuid,p_data_epoch uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  p public.products%rowtype;
+  s public.sales%rowtype;
+  v_sale uuid;
+  v_total numeric(14,2);
+  v_cost numeric(14,2);
+  v_epoch uuid;
+  v_recorded_at timestamptz := clock_timestamp();
+  v_current_hour timestamp;
+  v_selected_hour timestamp;
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid()) AND role='super_admin') THEN
+    RAISE EXCEPTION 'Only Super Admin can record manual sales';
+  END IF;
+  IF p_quantity IS NULL OR p_quantity<=0 OR p_quantity>100000
+     OR p_sold_at IS NULL OR p_idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Enter a valid quantity, hour and unique transaction ID';
+  END IF;
+  v_current_hour := date_trunc('hour',clock_timestamp() AT TIME ZONE 'Asia/Kolkata');
+  v_selected_hour := p_sold_at AT TIME ZONE 'Asia/Kolkata';
+  IF v_selected_hour<>date_trunc('hour',v_selected_hour)
+     OR v_selected_hour<v_current_hour-interval '3 hours'
+     OR v_selected_hour>v_current_hour THEN
+    RAISE EXCEPTION 'Choose the current hour or one of the previous 3 hours';
+  END IF;
+  SELECT data_epoch INTO v_epoch FROM public.system_setup WHERE id=true FOR SHARE;
+  IF p_data_epoch IS NULL OR p_data_epoch IS DISTINCT FROM v_epoch THEN
+    RAISE EXCEPTION 'Business period has changed; reload the app before recording this sale';
+  END IF;
+  IF NOT (SELECT initialized FROM public.system_setup WHERE id=true)
+     OR NOT (SELECT setup_complete FROM public.fridge_settings WHERE id=true) THEN
+    RAISE EXCEPTION 'Opening stock setup is not complete';
+  END IF;
+  INSERT INTO public.sales(idempotency_key,total_amount,total_cost,actor_id,created_at,recorded_at,status,source)
+  VALUES(p_idempotency_key,0,0,(SELECT auth.uid()),p_sold_at,v_recorded_at,'completed','manual')
+  ON CONFLICT(idempotency_key) DO NOTHING
+  RETURNING id INTO v_sale;
+  IF v_sale IS NULL THEN
+    SELECT * INTO s FROM public.sales WHERE idempotency_key=p_idempotency_key;
+    RETURN jsonb_build_object('duplicate',true,'sale_id',s.id,'amount',s.total_amount,'status',s.status);
+  END IF;
+  SELECT * INTO p FROM public.products WHERE id=p_product_id AND is_active=true;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Select an active beer'; END IF;
+  UPDATE public.inventory_balances SET quantity=quantity-p_quantity,updated_at=clock_timestamp()
+  WHERE product_id=p.id AND location='fridge' AND quantity>=p_quantity;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Insufficient Fridge stock for %',p.name; END IF;
+  PERFORM private.snapshot_fridge_daily_opening();
+  v_total:=round(p.selling_price*p_quantity,2);
+  v_cost:=round(p.purchase_cost*p_quantity,2);
+  INSERT INTO public.sale_items(sale_id,product_id,quantity,selling_price_snapshot,purchase_cost_snapshot,line_total,line_cost)
+  VALUES(v_sale,p.id,p_quantity,p.selling_price,p.purchase_cost,v_total,v_cost);
+  UPDATE public.sales SET total_amount=v_total,total_cost=v_cost WHERE id=v_sale;
+  INSERT INTO public.stock_movements(product_id,from_location,quantity,movement_type,reference_id,notes,actor_id,created_at)
+  VALUES(p.id,'fridge',p_quantity,'sale',v_sale,'Manual sale · selected hour',(SELECT auth.uid()),p_sold_at);
+  INSERT INTO private.profit_ledger(event_key,event_type,sale_id,amount,note,actor_id)
+  VALUES('sale-profit:'||v_sale::text,'sale_profit',v_sale,round(v_total-v_cost,2),'Manual sale profit',(SELECT auth.uid()))
+  ON CONFLICT DO NOTHING;
+  RETURN jsonb_build_object('duplicate',false,'sale_id',v_sale,'amount',v_total,'cost',v_cost,
+    'product',p.name,'status','completed','source','manual','sold_at',p_sold_at,'recorded_at',v_recorded_at);
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION private.record_barcode_sale_at(
   p_barcode text,p_idempotency_key uuid,p_scanned_at timestamptz,p_data_epoch uuid
