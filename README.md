@@ -1,48 +1,44 @@
 # YASH BEER SHOP Management System
 
-A responsive Beer Shop Management application built with React, Vite and Supabase.
+A responsive beer shop management application built with React, Vite and Supabase.
 
 ## Features
-- Secure email/password login with database-backed roles.
-- Dashboard with total product profit, expenses and live latest sales.
-- Godown inventory shown in full cases; fridge stock remains internal for barcode sales.
-- Simplified scanner status test and automatic barcode sales with a short success popup.
-- Barcode sale through an atomic Postgres function with idempotency.
-- Opening stock setup, godown purchase and transfer workflows.
+- Email/password sign-in with database-backed shop roles.
+- Dashboard for sales, profit and expenses.
+- Godown inventory, fridge stock and barcode-based sales.
+- Opening-stock setup, purchases and stock transfers.
 - Expense entry and business reports.
-- Super Admin scanner settings and catalogue controls.
-- Supabase Realtime for shared shop updates.
+- Super Admin catalogue and scanner settings.
+- Supabase Realtime updates.
+- Offline scan queue with safe synchronization and cancellation.
 
 ## Local development
-1. Use a supported OS and current browser. Windows 7 / 32-bit is obsolete and cannot be considered safe for a production login.
-2. Install Node.js 20 or later.
-3. Copy `.env.example` to `.env.local`.
-4. Run `npm install`, then `npm run dev`.
+1. Install Node.js 20 or later.
+2. Copy `.env.example` to `.env.local`.
+3. Install dependencies with `npm install`.
+4. Start the app with `npm run dev`.
 
-The app uses only the public Supabase publishable key in the browser. Never put a service-role or secret key in the frontend.
-
-## Deployment
-Netlify build command: `npm run build`
-Publish directory: `dist`
-Required environment variables:
+Required browser environment variables:
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 
-The Netlify SPA redirect is included in `netlify.toml`.
+Only the Supabase publishable key belongs in the browser. Never expose a service-role key or secret key in frontend code.
 
-## Accounts
-Only these emails are allowed by the Supabase Auth trigger:
-- sAdmin@gmail.com — Super Admin
-- mgmt.retailhub@gmail.com — Management
+## Production deployment
+The production app is hosted on Vercel and connected to this repository's `main` branch.
 
-Create the accounts through the app signup flow or secure Supabase invitation. The app does not create or store passwords.
+- Framework: Vite
+- Build command: `npm run build`
+- Output directory: `dist`
+- Node.js: 22.x
 
-## Database
-The connected Supabase project is the source of truth. Its schema contains products, inventory balances, sales and price snapshots, expenses, purchases, stock ledger, scanner settings/events, setup state and audit logs. All public-schema tables have RLS enabled.
+Set the two environment variables above in Vercel for Production, Preview and Development as needed. A push to `main` runs the GitHub Actions checks and triggers the connected Vercel deployment.
 
-## Product photos
-Use genuine product photos supplied by the shop. Current catalogue cards use clean placeholders until images are matched and optimized.
+## Shop accounts
+The existing approved shop accounts are managed by Supabase Auth and the database role profile. Do not add passwords, service keys or account credentials to this repository.
 
+## Database and security
+The connected Supabase project is the source of truth. It contains the application schema and migrations. Public tables use row-level security and role-aware policies; internal write routines are kept in the non-exposed `private` schema. Do not recreate or reset the live schema from a partial local export.
 
-## Database security layout
-Internal write routines are kept in the non-exposed `private` schema. The app calls public `SECURITY INVOKER` wrappers that check the signed-in shop profile and role. Anonymous execute access is revoked. The live Supabase database is the source of truth; the migration note in this repo is not a replayable full SQL export.
+## Product images
+The `public/products` and `public/icons` assets are application assets. Keep them in the repository unless the corresponding UI references are intentionally removed.
