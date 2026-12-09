@@ -28,7 +28,7 @@ function App(){
  const date=today();
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
-  const showScanPopup=payload=>{clearTimeout(salePopupTimer.current);clearTimeout(salePopupExitTimer.current);setSalePopup({...payload,closing:false});salePopupTimer.current=setTimeout(()=>{setSalePopup(current=>current?{...current,closing:true}:null);salePopupExitTimer.current=setTimeout(()=>setSalePopup(null),220)},payload.kind==='pending'?3400:3800)};
+  const showScanPopup=payload=>{clearTimeout(salePopupTimer.current);clearTimeout(salePopupExitTimer.current);setSalePopup({...payload,closing:false});salePopupTimer.current=setTimeout(()=>{setSalePopup(current=>current?{...current,closing:true}:null);salePopupExitTimer.current=setTimeout(()=>setSalePopup(null),350)},payload.kind==='success'?2650:payload.kind==='pending'?3400:3800)};
   const closeScanPopup=()=>{clearTimeout(salePopupTimer.current);clearTimeout(salePopupExitTimer.current);setSalePopup(current=>current?{...current,closing:true}:null);salePopupExitTimer.current=setTimeout(()=>setSalePopup(null),220)};
   useEffect(()=>()=>{clearTimeout(salePopupTimer.current);clearTimeout(salePopupExitTimer.current)},[]);
   const createScanId=()=>{try{if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();if(globalThis.crypto?.getRandomValues){const bytes=new Uint8Array(16);globalThis.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return [...bytes].map((v,i)=>`${v.toString(16).padStart(2,'0')}${[3,5,7,9].includes(i)?'-':''}`).join('')}}catch{}return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)})};
