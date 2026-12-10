@@ -79,7 +79,7 @@
 
 /* Exact beer-pop demo animation: bottle, golden glow, rings, bubbles, sparkles and price tag */
 .sale-success-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.45),rgba(0,0,0,.15) 70%);animation:beerPopFadeIn .2s ease both}
-.sale-beer-stage{position:relative;width:300px;height:520px;display:flex;align-items:center;justify-content:center;overflow:visible}
+.sale-beer-stage{position:relative;width:300px;height:520px;transform:scale(1.22);display:flex;align-items:center;justify-content:center;overflow:visible}
 .sale-beer-glow{position:absolute;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle,rgba(255,196,0,.85),rgba(255,90,20,.45) 40%,transparent 68%);animation:beerPopGlow .7s ease-out both,beerPopPulse 1s .7s ease-in-out infinite alternate}
 .sale-beer-ring{position:absolute;width:120px;height:120px;border-radius:50%;border:4px solid #ffd54a;opacity:0;animation:beerPopRing 1s ease-out forwards}
 .sale-beer-ring.second{border-color:#ff5a3c;animation-delay:.18s}
@@ -99,7 +99,7 @@
 @keyframes beerPopTag{from{transform:scale(0) rotate(-25deg)}to{transform:scale(1) rotate(-6deg)}}
 @keyframes beerPopBubble{to{transform:translateY(-480px) translateX(var(--bubble-x));opacity:0}}
 @keyframes beerPopSpark{from{transform:translate(-50%,-50%) scale(.2)}to{transform:translate(calc(-50% + var(--spark-x)),calc(-50% + var(--spark-y))) scale(1.6) rotate(200deg);opacity:0}}
-@media(max-width:520px){.sale-beer-stage{transform:scale(.82)}.sale-beer-bottle{max-height:58vh}.sale-beer-price{right:-4px;bottom:80px;font-size:29px;padding:7px 15px}}
+@media(max-width:520px){.sale-beer-stage{transform:scale(1.02)}.sale-beer-bottle{max-height:58vh}.sale-beer-price{right:-4px;bottom:80px;font-size:29px;padding:7px 15px}}
 @media(prefers-reduced-motion:reduce){.sale-success-overlay,.sale-beer-glow,.sale-beer-ring,.sale-beer-bottle,.sale-beer-price,.sale-beer-bubble,.sale-beer-spark{animation:none!important}}
 
 
