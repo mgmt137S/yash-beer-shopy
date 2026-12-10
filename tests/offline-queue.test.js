@@ -6,7 +6,7 @@ function memoryStorage() {
   const scans = new Map();
   const snapshots = new Map();
   return {
-    async putScan(item) { scans.set(item.id, structuredClone(item)); },
+    async putScan(item) { if (!scans.has(item.id) && scans.size >= 15) throw new Error('Offline scan queue is full (15 scans).'); scans.set(item.id, structuredClone(item)); },
     async getScans() { return [...scans.values()].map((item) => structuredClone(item)); },
     async deleteScan(id) { scans.delete(id); },
     async saveSnapshot(key, value) { snapshots.set(key, structuredClone(value)); },
@@ -81,4 +81,25 @@ test('retrying a failed cancellation retries cancellation and never re-queues a 
   await queue.retryFailed('scan-cancel-failed');
   assert.equal((await queue.pending()).length, 0);
   assert.equal((await queue.cancelRequests()).length, 1);
+});
+
+test('offline queue accepts exactly 15 different scans and blocks the 16th', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  for (let i = 1; i <= 15; i++) {
+    await queue.enqueue({ id: 'scan-' + i, barcode: String(10000000 + i), scanned_at: new Date(2026, 11, 8, 10, i).toISOString() });
+  }
+  assert.deepEqual(await queue.capacity(), { count: 15, max: 15, available: 0 });
+  await assert.rejects(
+    queue.enqueue({ id: 'scan-16', barcode: '20000016', scanned_at: '2026-12-08T10:16:00.000Z' }),
+    /queue is full/
+  );
+  assert.equal((await queue.all()).length, 15);
+});
+
+test('a synced scan frees one slot for the next offline scan', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  for (let i = 1; i <= 15; i++) await queue.enqueue({ id: 'scan-' + i, barcode: String(10000000 + i) });
+  await queue.remove('scan-1');
+  await queue.enqueue({ id: 'scan-16', barcode: '20000016' });
+  assert.equal((await queue.capacity()).available, 0);
 });
