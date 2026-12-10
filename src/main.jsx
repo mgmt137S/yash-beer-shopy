@@ -388,4 +388,4 @@ class ShopErrorBoundary extends React.Component {
  render(){if(this.state.failed)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>The shop screen hit an unexpected error</h2><p>Your saved business data is unchanged. Restart the app to recover.</p><button className="primary full" onClick={()=>window.location.reload()}>Restart app</button></section></div>;return this.props.children}
 }
 createRoot(document.getElementById('root')).render(<ShopErrorBoundary><App/></ShopErrorBoundary>);
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).then(registration=>registration.update().catch(err=>console.warn('Service worker update check failed',err))).catch(err=>console.warn('Service worker registration failed',err)));}
+// Service worker registration intentionally disabled: the shop now uses online-only barcode sales.
