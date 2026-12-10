@@ -103,3 +103,49 @@ test('a synced scan frees one slot for the next offline scan', async () => {
   await queue.enqueue({ id: 'scan-16', barcode: '20000016' });
   assert.equal((await queue.capacity()).available, 0);
 });
+
+test('offline queue keeps different beer products as separate records', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'beer-a', barcode: '11111111', product_id: 'a' });
+  await queue.enqueue({ id: 'beer-b', barcode: '22222222', product_id: 'b' });
+  assert.deepEqual((await queue.pending()).map(x => x.product_id), ['a', 'b']);
+});
+
+test('two scans of the same beer remain separate idempotent transactions', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'same-1', barcode: '11111111', product_id: 'a' });
+  await queue.enqueue({ id: 'same-2', barcode: '11111111', product_id: 'a' });
+  assert.deepEqual((await queue.pending()).map(x => x.id), ['same-1', 'same-2']);
+});
+
+test('stable idempotency key remains unchanged after failed retry', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  await queue.enqueue({ id: 'stable-uuid', barcode: '11111111' });
+  await queue.markFailed('stable-uuid', 'Temporary network failure');
+  await queue.retryFailed('stable-uuid');
+  assert.equal((await queue.pending())[0].id, 'stable-uuid');
+});
+
+test('failed scans still occupy a slot until resolved or removed', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  for (let i = 0; i < 15; i++) await queue.enqueue({ id: 'failed-' + i, barcode: '11111111' });
+  await queue.markFailed('failed-0', 'Stock conflict');
+  await assert.rejects(queue.enqueue({ id: 'extra-failed', barcode: '22222222' }), /queue is full/);
+});
+
+test('cancellation requests also count toward the 15 saved-record capacity', async () => {
+  const queue = createOfflineQueue(memoryStorage());
+  for (let i = 0; i < 15; i++) await queue.enqueue({ id: 'cancel-' + i, barcode: '11111111' });
+  await queue.requestCancel('cancel-0');
+  await assert.rejects(queue.enqueue({ id: 'extra-cancel', barcode: '22222222' }), /queue is full/);
+});
+
+test('queue retains all 15 scans across reload in chronological order', async () => {
+  const storage = memoryStorage();
+  const first = createOfflineQueue(storage);
+  for (let i = 0; i < 15; i++) await first.enqueue({ id: 'reload-' + i, barcode: String(11111111 + i), scanned_at: new Date(Date.UTC(2026, 11, 10, 10, i)).toISOString() });
+  const reopened = createOfflineQueue(storage);
+  assert.equal((await reopened.all()).length, 15);
+  assert.equal((await reopened.all())[0].id, 'reload-0');
+  assert.equal((await reopened.capacity()).available, 0);
+});
