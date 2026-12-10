@@ -209,7 +209,7 @@ function App(){
  },[session,refresh]);
  useEffect(()=>{reloadPendingScans();},[]);
  useEffect(()=>{requestPersistentStorage().then(granted=>{if(granted===false)console.warn('Browser did not grant persistent storage; keep regular device backups.');}).catch(()=>{});},[]);
- useEffect(()=>{if(!session)return;reloadPendingScans().then(()=>{if(setup?.data_epoch&&navigator.onLine)syncPendingScans()});const timer=setInterval(()=>{if(navigator.onLine){if(offlineMode)refresh();else if(setup?.data_epoch)syncPendingScans()}},15000);const onMessage=event=>{if(event.data?.type==='YASH_SCAN_SYNC_REQUEST')syncPendingScans()};navigator.serviceWorker?.addEventListener('message',onMessage);return()=>{clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onMessage)}},[session,offlineMode,setup?.data_epoch]);
+ useEffect(()=>{if(!session)return;reloadPendingScans().then(()=>{if(setup?.data_epoch&&navigator.onLine)syncPendingScans()});const timer=setInterval(async()=>{if(navigator.onLine){if(offlineMode||!setup?.data_epoch)await refresh();await syncPendingScans()}},5000);const onMessage=event=>{if(event.data?.type==='YASH_SCAN_SYNC_REQUEST')syncPendingScans()};navigator.serviceWorker?.addEventListener('message',onMessage);return()=>{clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onMessage)}},[session,offlineMode,setup?.data_epoch]);
  useEffect(()=>{
   if(!session)return;
   const tick=()=>setServerNow(v=>v>0?v+1000:v);
@@ -365,10 +365,10 @@ function App(){
   try{
    await offlineQueue.enqueue({id:key,barcode:code,product_id:product.id,product_name:product.name,scanned_at:scannedAt,data_epoch:setup?.data_epoch||null,status:'pending'});
    await reloadPendingScans();setScanBusy(true);
-   if(!navigator.onLine||offlineMode){showScanPopup({kind:'pending',ok:false,heading:'Sale Saved Offline',product,quantity:1,message:'Saved on this device only. The sale is not complete until the server confirms it.'});say('Scan safely saved on this laptop. It will sync when internet returns.')}
+   if(!navigator.onLine){showScanPopup({kind:'pending',ok:false,heading:'Sale Saved Offline',product,quantity:1,message:'Internet is unavailable. Saved on this laptop and will sync after reconnection.'});say('Internet unavailable. Scan saved locally for automatic sync.')}
    else {showScanPopup({kind:'pending',ok:false,heading:'Sale Pending Confirmation',product,quantity:1,message:'Waiting for the server to confirm and save the transaction.'});say('Scan saved locally. Syncing sale…')}
    if(navigator.serviceWorker?.controller)requestBackgroundScanSync();
-   if(navigator.onLine&&!offlineMode)syncPendingScans();
+   if(navigator.onLine){syncPendingScans();}
   }catch(e){fail(new Error('The scan could not be saved to this laptop. '+(e?.message||String(e))))}
   finally{scanProcessingRef.current=false;setScanBusy(false);setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),80)}
  }
