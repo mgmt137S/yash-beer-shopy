@@ -1,4 +1,4 @@
-const SW_VERSION='yash-beer-shop-shell-v4';
+const SW_VERSION='yash-beer-shop-shell-v5';
 const APP_SHELL=['/','/index.html','/manifest.webmanifest'];
 
 self.addEventListener('install',event=>event.waitUntil((async()=>{
@@ -45,15 +45,4 @@ self.addEventListener('fetch',event=>{
   if(response.ok){const cache=await caches.open(SW_VERSION);cache.put(request,response.clone())}
   return response;
  })());
-});
-
-async function notifyOpenAppClients(){
- const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
- for(const client of clients)client.postMessage({type:'YASH_SCAN_SYNC_REQUEST'});
-}
-self.addEventListener('sync',event=>{
- if(event.tag==='yash-scan-sync')event.waitUntil(notifyOpenAppClients());
-});
-self.addEventListener('message',event=>{
- if(event.data?.type==='YASH_SCAN_QUEUE_UPDATED')event.waitUntil(notifyOpenAppClients());
 });
