@@ -359,7 +359,7 @@ function App(){
   }
   if(!manual&&(!scanner?.enabled||!scanner?.auto_sale)){say('Scanner auto-sale is disabled');return}
   if(!product){showScanPopup({kind:'failed',ok:false,heading:'Sale Could Not Be Completed',message:'Barcode not recognized in the current product catalogue'});if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'unknown_barcode',p_barcode:code,p_product_id:null,p_details:{source:'sales_scanner'}}).catch(()=>{});return}
-   const scanNow=globalThis.performance?.now?.()??0;const duplicateWindow=Math.max(0,Number(scanner?.duplicate_window_ms??350));if(scanner?.duplicate_prevention_enabled!==false&&lastScanRef.current.code===code&&scanNow-lastScanRef.current.at<duplicateWindow){say('Duplicate scanner event ignored by your Scanner Settings.');return}lastScanRef.current={code,at:scanNow};
+   const scanNow=globalThis.performance?.now?.()??0;const duplicateWindow=Math.max(0,Number(scanner?.duplicate_window_ms??350));if(scanner?.duplicate_prevention_enabled===true&&lastScanRef.current.code===code&&scanNow-lastScanRef.current.at<duplicateWindow){say('Duplicate scanner event ignored by your Scanner Settings.');return}lastScanRef.current={code,at:scanNow};
    scanProcessingRef.current=true;
    const scannedAt=new Date(serverNow||Date.now()).toISOString();const key=createScanId();
   try{
