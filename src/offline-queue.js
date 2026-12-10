@@ -1,5 +1,6 @@
 const DB_NAME = 'yash-beer-shop-offline';
 const DB_VERSION = 1;
+export const MAX_PENDING_SCANS = 15;
 const SCAN_STORE = 'scans';
 const SNAPSHOT_STORE = 'snapshots';
 
@@ -48,8 +49,34 @@ export function createIndexedDbStorage(indexedDBApi = globalThis.indexedDB) {
   return {
     async putScan(scan) {
       const db = await openDatabase(indexedDBApi);
-      const tx = db.transaction(SCAN_STORE, 'readwrite');
-      return transactionResult(tx.objectStore(SCAN_STORE).put(scan), tx);
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(SCAN_STORE, 'readwrite');
+        const store = tx.objectStore(SCAN_STORE);
+        let result;
+        const existing = store.get(scan.id);
+        existing.onsuccess = () => {
+          if (!existing.result) {
+            const count = store.count();
+            count.onsuccess = () => {
+              if (count.result >= MAX_PENDING_SCANS) {
+                tx.abort();
+                reject(new Error('Offline scan queue is full (15 scans). Connect to the internet and sync pending scans before scanning more.'));
+                return;
+              }
+              store.put(scan);
+              result = scan;
+            };
+            count.onerror = () => reject(count.error || new Error('Could not check offline queue capacity.'));
+          } else {
+            store.put(scan);
+            result = scan;
+          }
+        };
+        existing.onerror = () => reject(existing.error || new Error('Could not check existing offline scan.'));
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error || new Error('Local offline queue transaction failed.'));
+        tx.onabort = () => reject(tx.error || new Error('Local offline queue transaction was aborted.'));
+      });
     },
     async getScans() {
       const db = await openDatabase(indexedDBApi);
@@ -119,6 +146,7 @@ export function createOfflineQueue(storage) {
       return [...rows].sort((a, b) => String(a.scanned_at).localeCompare(String(b.scanned_at)));
     },
     async pending() { return (await this.all()).filter((row) => row.status === 'pending'); },
+    async capacity() { const count = (await this.all()).length; return { count, max: MAX_PENDING_SCANS, available: Math.max(0, MAX_PENDING_SCANS - count) }; },
     async cancelRequests() { return (await this.all()).filter((row) => row.status === 'cancel_requested'); },
     async requestCancel(id, requestedAt = new Date().toISOString()) {
       const rows = await storage.getScans();
