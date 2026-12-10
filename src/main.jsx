@@ -5,7 +5,7 @@ import { LayoutDashboard, Beer, Package, Warehouse, ArrowLeftRight, ChartNoAxesC
 import './style.css';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 import { createTimeoutFetch, withTimeout, describeConnectionError } from './startup-utils.js';
-import { offlineQueue } from './offline-queue.js';
+import { shopSnapshots } from './shop-snapshots.js';
 import { sortByGodownStock, getGodownLowStockCases } from './inventory-utils.js';
 import { formatIndiaDateTime, formatIndiaHour, isWithinSaleCancellationWindow } from './time-utils.js';
 import { isConfirmedBarcodeSale, resolveSaleProduct } from './sale-utils.js';
@@ -37,12 +37,12 @@ function App(){
   const createScanId=()=>{try{if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();if(globalThis.crypto?.getRandomValues){const bytes=new Uint8Array(16);globalThis.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return [...bytes].map((v,i)=>`${v.toString(16).padStart(2,'0')}${[3,5,7,9].includes(i)?'-':''}`).join('')}}catch{}return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)})};
  async function restoreOfflineSnapshot(userId=null){
   try{
-   const cached=await offlineQueue.readSnapshot();
+   const cached=await shopSnapshots.readSnapshot();
    if(!cached?.profile||(userId&&cached.profile.id!==userId))return false;
    setProducts(cached.products||[]);setAdminProducts(cached.adminProducts||cached.products||[]);
    setBalances(cached.balances||[]);setSales(cached.sales||[]);setItems(cached.items||[]);
    setExpenses(cached.expenses||[]);setSetup(cached.setup||null);setProfile(cached.profile);
-   const options=await offlineQueue.readOptions();
+   const options=await shopSnapshots.readOptions();
    if(options){
     if(options.scanner!==undefined)setScanner(options.scanner);
     if(options.fridgeSummary!==undefined)setFridgeSummary(options.fridgeSummary);
@@ -83,8 +83,8 @@ function App(){
      const allResult=await supabase.from('products').select('*').order('brand').order('size_ml');
      if(!allResult.error)allCatalogue=allResult.data||activeProducts;
     }else setAdminProducts([]);
-    setProducts(activeProducts);setAdminProducts(allCatalogue);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);setDashboardSummary(ds.data||null);if(ds.data?.server_time){const trustedTime=Date.parse(ds.data.server_time);if(Number.isFinite(trustedTime))setServerNow(trustedTime)}offlineQueue.saveOptions({dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Dashboard snapshot was not saved',cacheError));profileLoadedRef.current=true;setOfflineMode(false);
-    offlineQueue.saveSnapshot({profile:pr.data,products:activeProducts,adminProducts:allCatalogue,balances:b.data||[],sales:s.data||[],items:si.data||[],expenses:e.data||[],setup:st.data}).catch(cacheError=>console.warn('Shop offline snapshot was not saved',cacheError));
+    setProducts(activeProducts);setAdminProducts(allCatalogue);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);setDashboardSummary(ds.data||null);if(ds.data?.server_time){const trustedTime=Date.parse(ds.data.server_time);if(Number.isFinite(trustedTime))setServerNow(trustedTime)}shopSnapshots.saveOptions({dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Dashboard snapshot was not saved',cacheError));profileLoadedRef.current=true;setOfflineMode(false);
+    shopSnapshots.saveSnapshot({profile:pr.data,products:activeProducts,adminProducts:allCatalogue,balances:b.data||[],sales:s.data||[],items:si.data||[],expenses:e.data||[],setup:st.data}).catch(cacheError=>console.warn('Shop offline snapshot was not saved',cacheError));
     if(!optionalInFlight.current){
      optionalInFlight.current=true;
      (async()=>{
@@ -108,7 +108,7 @@ function App(){
        if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
        if(profitData!==undefined)setTotalProfit(Number(profitData||0));
        
-       offlineQueue.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,totalProfit:profitData===undefined?undefined:Number(profitData||0),dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
+       shopSnapshots.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,totalProfit:profitData===undefined?undefined:Number(profitData||0),dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
        if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
       }catch(optionalError){setError('Optional shop panels could not be refreshed. Core shop data is still available. '+describeConnectionError(optionalError))}
       finally{optionalInFlight.current=false}
@@ -255,11 +255,10 @@ function App(){
  const godownFiltered=sortByGodownStock(filtered,balances);
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
  async function login(e){e.preventDefault();setBusy(true);setError('');try{if(authMode==='signup'){const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session){say('Account created and signed in.')}else{setNotice('Account request accepted. Please check your email for verification before signing in.')}}else{const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;}}catch(e){fail(e)}finally{setBusy(false)}}
- async function logout(){await offlineQueue.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut();setSession(null)}
+ async function logout(){await shopSnapshots.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut();setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
  useEffect(()=>{const businessDate=dashboardSummary?.business_date;if(!businessDate)return;setReportDate(v=>v||businessDate);setCustomStart(v=>v||businessDate);setCustomEnd(v=>v||businessDate)},[dashboardSummary?.business_date]);
   const canCancelSale=s=>s.status!=='cancelled'&&isWithinSaleCancellationWindow(s.scanned_at||s.recorded_at||s.created_at,serverNow);
-  const canCancelQueuedScan=scan=>!scan.cancel_requested_at&&['pending','failed'].includes(scan.status)&&isWithinSaleCancellationWindow(scan.scanned_at,serverNow);
   async function cancelSale(saleId){setBusy(true);try{const result=await invoke('cancel_sale',{p_sale_id:saleId});say(result?.duplicate?'Sale was already cancelled':'Sale cancelled · Fridge stock and profit reversed');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
   async function resetBusinessData(e){e.preventDefault();if(resetConfirmation!=='RESET YASH BEER SHOP DATA')return;setBusy(true);try{const result=await invoke('reset_business_data',{p_confirmation:resetConfirmation});setResetConfirmation('');await refresh();say('Fresh business-data reset completed. Product catalogue and settings were preserved.');return result}catch(e){fail(e)}finally{setBusy(false)}}
   async function submitManualSale(e){e.preventDefault();if(manualSaleInFlightRef.current)return;manualSaleInFlightRef.current=true;setBusy(true);try{const p=products.find(x=>x.id===manualSale.product_id);const quantity=Number(manualSale.quantity);if(!p)throw new Error('Select a beer');if(!Number.isInteger(quantity)||quantity<1)throw new Error('Enter a whole quantity above zero');const p_sold_at=manualSale.hourValue&&manualHourOptions.some(option=>option.value===manualSale.hourValue)?manualSale.hourValue:manualHourOptions[0]?.value;if(!p_sold_at)throw new Error('Select a valid sale hour');const result=await invoke('record_manual_sale_at_hour',{p_product_id:p.id,p_quantity:quantity,p_sold_at,p_idempotency_key:createScanId(),p_data_epoch:setup?.data_epoch});if(!result?.sale_id||result.status!=='completed')throw new Error('The server did not confirm a completed sale. Please refresh before retrying.');showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product:p,amount:Number(result.amount??0),quantity,saleId:result.sale_id,transactionAt:p_sold_at,message:'Sale saved in the selected hour. Fridge stock and profit were updated.'});say('Manual sale recorded');setManualSale(v=>({...v,quantity:'1',hourValue:''}));await refresh()}catch(e){fail(e)}finally{manualSaleInFlightRef.current=false;setBusy(false)}}
