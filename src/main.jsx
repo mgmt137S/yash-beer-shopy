@@ -108,7 +108,7 @@ function App(){
        if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
        if(profitData!==undefined)setTotalProfit(Number(profitData||0));
        
-       offlineQueue.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,totalProfit:profitData===undefined?undefined:Number(profitData||0),serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
+       offlineQueue.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,totalProfit:profitData===undefined?undefined:Number(profitData||0),dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
        if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
       }catch(optionalError){setError('Optional shop panels could not be refreshed. Core shop data is still available. '+describeConnectionError(optionalError))}
       finally{optionalInFlight.current=false}
