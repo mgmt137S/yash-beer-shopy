@@ -157,7 +157,7 @@ function App(){
  },[session,refresh]);
  useEffect(()=>{
   const handleOffline=()=>{setIsOnline(false);setSyncStatus('OFFLINE')};
-  const handleOnline=()=>{setIsOnline(true);if(session){refresh().then(()=>syncPendingScans()).catch(()=>{})}else retryAuth()};
+  const handleOnline=()=>{setIsOnline(true);if(session){refresh().catch(()=>{})}else retryAuth()};
   window.addEventListener('offline',handleOffline);
   window.addEventListener('online',handleOnline);
   return()=>{window.removeEventListener('offline',handleOffline);window.removeEventListener('online',handleOnline)};
