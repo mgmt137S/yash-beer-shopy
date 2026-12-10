@@ -26,7 +26,7 @@ function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
  const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[pendingScans,setPendingScans]=useState([]),[queueSyncing,setQueueSyncing]=useState(false),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[totalProfit,setTotalProfit]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState(''),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',hourValue:''}),[resetConfirmation,setResetConfirmation]=useState('');
- const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),queueSyncInFlight=useRef(null);
+ const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanQueueRef=useRef(Promise.resolve()),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),queueSyncInFlight=useRef(null);
  const admin=profile?.role==='super_admin';
  const date=dashboardSummary?.business_date||(serverNow?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(serverNow)):'');
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
@@ -157,7 +157,7 @@ function App(){
  },[session,refresh]);
  useEffect(()=>{
   const handleOffline=()=>{setIsOnline(false);setSyncStatus('OFFLINE')};
-  const handleOnline=()=>{setIsOnline(true);if(session){refresh();syncPendingScans()}else retryAuth()};
+  const handleOnline=()=>{setIsOnline(true);if(session){refresh().then(()=>syncPendingScans()).catch(()=>{})}else retryAuth()};
   window.addEventListener('offline',handleOffline);
   window.addEventListener('online',handleOnline);
   return()=>{window.removeEventListener('offline',handleOffline);window.removeEventListener('online',handleOnline)};
@@ -270,7 +270,7 @@ function App(){
   return !navigator.onLine||[401,403,408,425,429].includes(status)||status>=500||/failed to fetch|network|timeout|timed out|abort|connection|load failed|offline/.test(message);
  }
  async function syncPendingScans(){
-  if(!session||offlineMode||!supabase||!navigator.onLine)return false;
+  if(!session||!supabase||!navigator.onLine)return false;
   if(queueSyncInFlight.current)return queueSyncInFlight.current;
   const task=(async()=>{
    setQueueSyncing(true);let completed=0,cancelled=0;
@@ -335,7 +335,7 @@ function App(){
   async function cancelSale(saleId){setBusy(true);try{const result=await invoke('cancel_sale',{p_sale_id:saleId});say(result?.duplicate?'Sale was already cancelled':'Sale cancelled · Fridge stock and profit reversed');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
   async function resetBusinessData(e){e.preventDefault();if(resetConfirmation!=='RESET YASH BEER SHOP DATA')return;setBusy(true);try{const result=await invoke('reset_business_data',{p_confirmation:resetConfirmation});for(const scan of await offlineQueue.all())await offlineQueue.remove(scan.id);setPendingScans([]);setResetConfirmation('');await refresh();say('Fresh business-data reset completed. Product catalogue and settings were preserved.');return result}catch(e){fail(e)}finally{setBusy(false)}}
   async function submitManualSale(e){e.preventDefault();if(manualSaleInFlightRef.current)return;manualSaleInFlightRef.current=true;setBusy(true);try{const p=products.find(x=>x.id===manualSale.product_id);const quantity=Number(manualSale.quantity);if(!p)throw new Error('Select a beer');if(!Number.isInteger(quantity)||quantity<1)throw new Error('Enter a whole quantity above zero');const p_sold_at=manualSale.hourValue&&manualHourOptions.some(option=>option.value===manualSale.hourValue)?manualSale.hourValue:manualHourOptions[0]?.value;if(!p_sold_at)throw new Error('Select a valid sale hour');const result=await invoke('record_manual_sale_at_hour',{p_product_id:p.id,p_quantity:quantity,p_sold_at,p_idempotency_key:createScanId(),p_data_epoch:setup?.data_epoch});if(!result?.sale_id||result.status!=='completed')throw new Error('The server did not confirm a completed sale. Please refresh before retrying.');showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product:p,amount:Number(result.amount??0),quantity,saleId:result.sale_id,transactionAt:p_sold_at,message:'Sale saved in the selected hour. Fridge stock and profit were updated.'});say('Manual sale recorded');setManualSale(v=>({...v,quantity:'1',hourValue:''}));await refresh()}catch(e){fail(e)}finally{manualSaleInFlightRef.current=false;setBusy(false)}}
- async function doScan(raw,diagnostic=true,manual=false){
+ async function processScan(raw,diagnostic=true,manual=false){
   const prepared=scanner?.prefix&&raw.startsWith(scanner.prefix)?raw.slice(scanner.prefix.length):raw;
   const code=prepared.replace(/\s/g,'');
   if(!code)return;
@@ -359,10 +359,9 @@ function App(){
   }
   if(!manual&&(!scanner?.enabled||!scanner?.auto_sale)){say('Scanner auto-sale is disabled');return}
   if(!product){showScanPopup({kind:'failed',ok:false,heading:'Sale Could Not Be Completed',message:'Barcode not recognized in the current product catalogue'});if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'unknown_barcode',p_barcode:code,p_product_id:null,p_details:{source:'sales_scanner'}}).catch(()=>{});return}
-   if(scanProcessingRef.current){say('A scan is already being saved. Please wait.');return}
-   const scanNow=globalThis.performance?.now?.()??0;if(lastScanRef.current.code===code&&scanNow-lastScanRef.current.at<450){say('Duplicate scanner event ignored.');return}lastScanRef.current={code,at:scanNow};
+   const scanNow=globalThis.performance?.now?.()??0;lastScanRef.current={code,at:scanNow};
    scanProcessingRef.current=true;
-   if(!serverNow)throw new Error('Shop server clock is not synchronized. Please reconnect before scanning a sale.');const scannedAt=new Date(serverNow).toISOString();const key=createScanId();
+   const scannedAt=new Date(serverNow||Date.now()).toISOString();const key=createScanId();
   try{
    await offlineQueue.enqueue({id:key,barcode:code,product_id:product.id,product_name:product.name,scanned_at:scannedAt,data_epoch:setup?.data_epoch||null,status:'pending'});
    await reloadPendingScans();setScanBusy(true);
@@ -372,6 +371,12 @@ function App(){
    if(navigator.onLine&&!offlineMode)syncPendingScans();
   }catch(e){fail(new Error('The scan could not be saved to this laptop. '+(e?.message||String(e))))}
   finally{scanProcessingRef.current=false;setScanBusy(false);setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),80)}
+ }
+ function doScan(raw,diagnostic=true,manual=false){
+  const run=()=>processScan(raw,diagnostic,manual);
+  const task=scanQueueRef.current.then(run,run);
+  scanQueueRef.current=task.catch(error=>{console.warn('Queued scanner event failed',error)});
+  return task;
  }
  useEffect(()=>{if(!scanner?.enabled||scanner?.input_mode!=='keyboard_wedge'||page==='Scanner Test'||(!session&&!offlineMode))return;const focusCapture=e=>{if(e?.target?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]'))return;scannerCaptureRef.current?.focus({preventScroll:true})};if(scanner.auto_focus)focusCapture();window.addEventListener('pointerdown',focusCapture,true);const handler=e=>{const isCapture=e.target===scannerCaptureRef.current;if(!isCapture&&(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]')))return;if(e.ctrlKey||e.altKey||e.metaKey)return;if((scanner.suffix==='Enter'&&e.key==='Enter')||(scanner.suffix==='Tab'&&e.key==='Tab')){e.preventDefault();const v=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);if(v)doScan(v,false);return}if(e.key.length===1){if(isCapture)e.preventDefault();scanBuffer.current+=e.key;clearTimeout(scanTimer.current);if(scanner.suffix!=='Enter'&&scanner.suffix!=='Tab')scanTimer.current=setTimeout(()=>{const v=scanBuffer.current;scanBuffer.current='';if(v.length>=8)doScan(v,false)},scanner.completion_timeout_ms||120)}};window.addEventListener('keydown',handler);return()=>{window.removeEventListener('keydown',handler);window.removeEventListener('pointerdown',focusCapture,true);clearTimeout(scanTimer.current);scanBuffer.current=''}},[scanner,page,session,offlineMode,products,setup?.data_epoch]);
  async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const n=Number(stockForm.cases),qty=n*p.case_capacity;if(!Number.isInteger(n)||n<=0)throw Error('Enter a whole number of cases');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:Number(stockForm.unit_cost||p.purchase_cost),p_supplier:stockForm.supplier||null,p_invoice_reference:stockForm.invoice_reference||null,p_purchase_date:date,p_notes:stockForm.notes||null});say('Godown cases added');setStockForm({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
