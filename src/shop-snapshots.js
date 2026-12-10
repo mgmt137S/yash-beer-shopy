@@ -54,7 +54,7 @@ const storage = {
 };
 
 // Snapshots are read-only fallback data; barcode sales are never stored locally.
-export const offlineQueue = {
+export const shopSnapshots = {
   async saveSnapshot(value) { return storage.save('shop-bootstrap', value); },
   async readSnapshot() { return storage.read('shop-bootstrap'); },
   async saveOptions(value) { return storage.save('shop-options', value); },
