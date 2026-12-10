@@ -209,7 +209,7 @@ function App(){
  },[session,refresh]);
  useEffect(()=>{reloadPendingScans();},[]);
  useEffect(()=>{requestPersistentStorage().then(granted=>{if(granted===false)console.warn('Browser did not grant persistent storage; keep regular device backups.');}).catch(()=>{});},[]);
- useEffect(()=>{if(!session)return;reloadPendingScans().then(()=>syncPendingScans());const timer=setInterval(()=>{if(navigator.onLine){if(offlineMode)refresh();else syncPendingScans()}},15000);const onMessage=event=>{if(event.data?.type==='YASH_SCAN_SYNC_REQUEST')syncPendingScans()};navigator.serviceWorker?.addEventListener('message',onMessage);return()=>{clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onMessage)}},[session,offlineMode]);
+ useEffect(()=>{if(!session)return;reloadPendingScans().then(()=>{if(setup?.data_epoch&&navigator.onLine)syncPendingScans()});const timer=setInterval(()=>{if(navigator.onLine){if(offlineMode)refresh();else if(setup?.data_epoch)syncPendingScans()}},15000);const onMessage=event=>{if(event.data?.type==='YASH_SCAN_SYNC_REQUEST')syncPendingScans()};navigator.serviceWorker?.addEventListener('message',onMessage);return()=>{clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onMessage)}},[session,offlineMode,setup?.data_epoch]);
  useEffect(()=>{
   if(!session)return;
   const tick=()=>setServerNow(v=>v>0?v+1000:v);
