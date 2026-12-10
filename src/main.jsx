@@ -47,7 +47,8 @@ function App(){
     if(options.scanner!==undefined)setScanner(options.scanner);
     if(options.fridgeSummary!==undefined)setFridgeSummary(options.fridgeSummary);
     if(options.totalProfit!==undefined)setTotalProfit(options.totalProfit);
-    if(options.serverNow)setServerNow(options.serverNow);
+    if(options.serverNow){const trustedTime=Date.parse(options.serverNow);if(Number.isFinite(trustedTime))setServerNow(trustedTime)}
+    if(options.dashboardSummary)setDashboardSummary(options.dashboardSummary);
    }
    profileLoadedRef.current=true;setOfflineMode(true);
    setIsOnline(typeof navigator==='undefined'?false:navigator.onLine);setLoading(false);return true;
@@ -82,7 +83,7 @@ function App(){
      const allResult=await supabase.from('products').select('*').order('brand').order('size_ml');
      if(!allResult.error)allCatalogue=allResult.data||activeProducts;
     }else setAdminProducts([]);
-    setProducts(activeProducts);setAdminProducts(allCatalogue);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);setDashboardSummary(ds.data||null);if(ds.data?.server_time){const trustedTime=Date.parse(ds.data.server_time);if(Number.isFinite(trustedTime))setServerNow(trustedTime)}profileLoadedRef.current=true;setOfflineMode(false);
+    setProducts(activeProducts);setAdminProducts(allCatalogue);setBalances(b.data||[]);setSales(s.data||[]);setItems(si.data||[]);setExpenses(e.data||[]);setSetup(st.data);setProfile(pr.data);setDashboardSummary(ds.data||null);if(ds.data?.server_time){const trustedTime=Date.parse(ds.data.server_time);if(Number.isFinite(trustedTime))setServerNow(trustedTime)}offlineQueue.saveOptions({dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Dashboard snapshot was not saved',cacheError));profileLoadedRef.current=true;setOfflineMode(false);
     offlineQueue.saveSnapshot({profile:pr.data,products:activeProducts,adminProducts:allCatalogue,balances:b.data||[],sales:s.data||[],items:si.data||[],expenses:e.data||[],setup:st.data}).catch(cacheError=>console.warn('Shop offline snapshot was not saved',cacheError));
     if(!optionalInFlight.current){
      optionalInFlight.current=true;
@@ -253,9 +254,10 @@ function App(){
  async function login(e){e.preventDefault();setBusy(true);setError('');try{if(authMode==='signup'){const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session){say('Account created and signed in.')}else{setNotice('Account request accepted. Please check your email for verification before signing in.')}}else{const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;}}catch(e){fail(e)}finally{setBusy(false)}}
  async function logout(){await offlineQueue.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut();setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
+ useEffect(()=>{const businessDate=dashboardSummary?.business_date;if(!businessDate)return;setReportDate(v=>v||businessDate);setCustomStart(v=>v||businessDate);setCustomEnd(v=>v||businessDate)},[dashboardSummary?.business_date]);
   const canCancelSale=s=>s.status!=='cancelled'&&isWithinSaleCancellationWindow(s.scanned_at||s.recorded_at||s.created_at,serverNow);
   const canCancelQueuedScan=scan=>!scan.cancel_requested_at&&['pending','failed'].includes(scan.status)&&isWithinSaleCancellationWindow(scan.scanned_at,serverNow);
-  async function cancelQueuedScan(id){try{await offlineQueue.requestCancel(id,new Date().toISOString());await reloadPendingScans();say('Cancellation safely saved on this laptop');if(navigator.onLine&&!offlineMode){const active=queueSyncInFlight.current;if(active)await active.catch(()=>{});await syncPendingScans()}}catch(e){fail(e)}}
+  async function cancelQueuedScan(id){try{if(!serverNow)throw new Error('Shop server clock is not synchronized. Please reconnect and retry.');await offlineQueue.requestCancel(id,new Date(serverNow).toISOString());await reloadPendingScans();say('Cancellation safely saved on this laptop');if(navigator.onLine&&!offlineMode){const active=queueSyncInFlight.current;if(active)await active.catch(()=>{});await syncPendingScans()}}catch(e){fail(e)}}
   
   async function cancelSale(saleId){setBusy(true);try{const result=await invoke('cancel_sale',{p_sale_id:saleId});say(result?.duplicate?'Sale was already cancelled':'Sale cancelled · Fridge stock and profit reversed');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
   async function resetBusinessData(e){e.preventDefault();if(resetConfirmation!=='RESET YASH BEER SHOP DATA')return;setBusy(true);try{const result=await invoke('reset_business_data',{p_confirmation:resetConfirmation});for(const scan of await offlineQueue.all())await offlineQueue.remove(scan.id);setPendingScans([]);setResetConfirmation('');await refresh();say('Fresh business-data reset completed. Product catalogue and settings were preserved.');return result}catch(e){fail(e)}finally{setBusy(false)}}
@@ -287,7 +289,7 @@ function App(){
    if(scanProcessingRef.current){say('A scan is already being saved. Please wait.');return}
    const scanNow=globalThis.performance?.now?.()??0;if(lastScanRef.current.code===code&&scanNow-lastScanRef.current.at<450){say('Duplicate scanner event ignored.');return}lastScanRef.current={code,at:scanNow};
    scanProcessingRef.current=true;
-   const scannedAt=new Date(serverNow||Date.now()).toISOString();const key=createScanId();
+   if(!serverNow)throw new Error('Shop server clock is not synchronized. Please reconnect before scanning a sale.');const scannedAt=new Date(serverNow).toISOString();const key=createScanId();
   try{
    await offlineQueue.enqueue({id:key,barcode:code,product_id:product.id,product_name:product.name,scanned_at:scannedAt,data_epoch:setup?.data_epoch||null,status:'pending'});
    await reloadPendingScans();setScanBusy(true);
