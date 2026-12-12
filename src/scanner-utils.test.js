@@ -53,3 +53,19 @@ test('does not accept disabled product barcodes', () => {
 test('returns empty for blank input', () => {
   assert.equal(decodeScannerPayload('  ', products).kind, 'empty');
 });
+
+test('refuses a stream with more than one possible known-barcode segmentation', () => {
+  const ambiguousProducts = [
+    { barcode: '12345678', is_active: true },
+    { barcode: '90123456', is_active: true },
+    { barcode: '1234567890123456', is_active: true }
+  ];
+  assert.equal(decodeScannerPayload('1234567890123456', ambiguousProducts).kind, 'matched');
+  const ambiguous = [
+    { barcode: '12345678', is_active: true },
+    { barcode: '90123456', is_active: true },
+    { barcode: '123456789', is_active: true },
+    { barcode: '0123456', is_active: true }
+  ];
+  assert.equal(decodeScannerPayload('1234567890123456', ambiguous).kind, 'ambiguous');
+});
