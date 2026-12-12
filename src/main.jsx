@@ -64,10 +64,17 @@ function App(){
    if(error||!data?.session?.access_token)throw new Error('Your shop login expired before the phone alert could be sent.');
    const response=await fetch('/api/notify-sale',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+data.session.access_token},body:JSON.stringify({sale_id:saleId})});
    const result=await response.json().catch(()=>({}));
+   const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
    if(!response.ok||!result.sent){
     const message=result.errors?.[0]?.message||result.message||result.error||'The push provider did not confirm delivery.';
     console.warn('Sale push notification failed',result);
-    say('Sale saved, but phone alert failed: '+message);
+    say(result.message||('Sale saved, but phone alert failed: '+message));
+    return false;
+   }
+   if(Number(result.failed||0)>0){
+    const message=result.errors?.[0]?.message||'One or more devices rejected the push.';
+    console.warn('Some shop phone notifications failed',result);
+    say('Sale saved. Phone alerts accepted by '+result.sent+'/'+total+' devices; '+result.failed+' failed. '+message);
     return false;
    }
    return true;
@@ -86,7 +93,12 @@ function App(){
    const response=await fetch('/api/notify-sale',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+data.session.access_token},body:JSON.stringify({test:true})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.sent)throw new Error(result.errors?.[0]?.message||result.message||result.error||'Push provider did not confirm delivery.');
-   say('Test push sent to '+result.sent+' phone(s). Check your notification shade.');
+   const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
+   if(Number(result.failed||0)>0){
+    say('Test push accepted by '+result.sent+'/'+total+' shop devices; '+result.failed+' failed. '+(result.errors?.[0]?.message||'Check the affected phone subscription.'));
+   }else{
+    say('Test push accepted for all '+result.sent+' registered shop device(s). Check each phone notification shade.');
+   }
   }catch(e){fail(e);say('Test notification failed: '+(e?.message||'Unknown error'))}
   finally{setPushBusy(false)}
  }
@@ -412,11 +424,14 @@ function App(){
  },[scanner?.enabled,scanner?.input_mode,scanner?.auto_focus,session?.user?.id,page]);
  useEffect(()=>{
   const focusCapture=e=>{const r=scannerRuntimeRef.current;if(!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.session||!r.scanner.auto_focus)return;if(e?.target?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]'))return;window.setTimeout(()=>{const active=document.activeElement;if(!active||active===document.body||active===document.documentElement||active===scannerCaptureRef.current||!active.matches?.('input,textarea,select,[contenteditable=true]'))scannerCaptureRef.current?.focus({preventScroll:true})},0)};
-  const refocusAfterWake=()=>{if(document.visibilityState==='hidden')return;const active=document.activeElement;if(active&&active!==document.body&&active!==document.documentElement&&active!==scannerCaptureRef.current)return;window.setTimeout(()=>{const r=scannerRuntimeRef.current;if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===scannerCaptureRef.current))scannerCaptureRef.current?.focus({preventScroll:true})},180)};
+  const isTextEntry=element=>!!element&&element!==scannerCaptureRef.current&&!!element.matches?.('input,textarea,select,[contenteditable=true],[role=textbox]');
+  const refocusAfterWake=()=>{if(document.visibilityState==='hidden')return;const active=document.activeElement;if(isTextEntry(active))return;window.setTimeout(()=>{const r=scannerRuntimeRef.current,current=document.activeElement;if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&r.page!=='Scanner Test'&&!isTextEntry(current))scannerCaptureRef.current?.focus({preventScroll:true})},180)};
+  const focusWatchdog=()=>{const r=scannerRuntimeRef.current;if(document.visibilityState==='hidden'||!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.scanner.auto_focus||!r.session||r.page==='Scanner Test')return;const active=document.activeElement;if(!isTextEntry(active)&&active!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true})};
+  const focusWatchdogId=window.setInterval(focusWatchdog,1200);
   const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
   const handler=e=>{const r=scannerRuntimeRef.current,c=r?.scanner;if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);if(!capture&&(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]')))return;if(e.ctrlKey||e.altKey||e.metaKey)return;if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}if(e.key.length===1){if(capture)e.preventDefault();scanBuffer.current+=e.key;clearTimeout(scanTimer.current);const configured=Number(c.completion_timeout_ms);const idleTimeout=Math.max(350,Math.min(2000,Number.isFinite(configured)&&configured>0?configured:350));scanTimer.current=setTimeout(flushBufferedScan,idleTimeout)}};
-  window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',refocusAfterWake);
-  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',refocusAfterWake);clearTimeout(scanTimer.current);scanBuffer.current=''}
+  window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',refocusAfterWake);
+  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',refocusAfterWake);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current=''}
  },[]);
  async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const n=Number(stockForm.cases),qty=n*p.case_capacity;if(!Number.isInteger(n)||n<=0)throw Error('Enter a whole number of cases');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:Number(stockForm.unit_cost||p.purchase_cost),p_supplier:stockForm.supplier||null,p_invoice_reference:stockForm.invoice_reference||null,p_purchase_date:date,p_notes:stockForm.notes||null});say('Godown cases added');setStockForm({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function transfer(e){
