@@ -72,8 +72,9 @@ export default async function handler(req, res) {
     const authResponse = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken } });
     if (!authResponse.ok) return res.status(401).json({ error: 'Your shop session is invalid or expired' });
     const user = await authResponse.json();
-    // Notify every registered device belonging to either authorized shop account.
-    // The database RPC checks the caller's staff role before returning subscriptions.
+
+    // Every authorized shop sale fans out to every registered shop phone,
+    // regardless of whether that phone is signed in as Super Admin or Management.
     const subscriptions = await supabaseRequest(
       'rpc/get_shop_push_subscriptions_for_notification',
       accessToken,
@@ -81,8 +82,9 @@ export default async function handler(req, res) {
       {},
       null
     );
+
     if (req.body?.test === true) {
-      if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, message: 'No phone is subscribed for this account yet' });
+      if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
       const testPayload = JSON.stringify({
         title: 'YASH BEER SHOP · Test notification',
         body: 'Phone push delivery is working on this device.',
@@ -93,23 +95,35 @@ export default async function handler(req, res) {
       const result = await sendPushToSubscriptions(subscriptions, testPayload, accessToken);
       return res.status(result.sent > 0 ? 200 : 502).json(result);
     }
+
     const saleId = String(req.body?.sale_id || '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saleId)) {
       return res.status(400).json({ error: 'A valid completed sale ID is required' });
     }
-    const sales = await supabaseRequest('sales?select=id,total_amount,status,created_at,recorded_at&id=eq.' + encodeURIComponent(saleId) + '&status=eq.completed&limit=1', accessToken);
-    if (!sales?.length) return res.status(404).json({ error: 'Completed sale not found for this signed-in account' });
-    const lines = await supabaseRequest('sale_items?select=quantity,selling_price_snapshot,line_total,products(name,image_url)&sale_id=eq.' + encodeURIComponent(saleId), accessToken);
-    if (!lines?.length) return res.status(404).json({ error: 'Sale item details are unavailable' });
-    if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, message: 'No phone is subscribed for this account yet' });
+
+    // Read sale + line items through a role-checked SECURITY DEFINER RPC.
+    // This avoids relying on account-specific table RLS for notification details.
+    const details = await supabaseRequest(
+      'rpc/get_sale_notification_details',
+      accessToken,
+      'POST',
+      { p_sale_id: saleId },
+      null
+    );
+    const sale = details?.sale;
+    const lines = details?.items || [];
+    if (!sale) return res.status(404).json({ error: 'Completed sale not found for this shop' });
+    if (!lines.length) return res.status(404).json({ error: 'Sale item details are unavailable' });
+    if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
 
     const quantity = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
-    const amount = Number(sales[0].total_amount || 0);
+    const amount = Number(sale.total_amount || 0);
     const firstProduct = lines[0]?.products || {};
     const title = lines.length === 1 ? ((firstProduct.name || 'Beer') + ' sold') : 'Beer sale completed';
     const body = quantity + ' bottle' + (quantity === 1 ? '' : 's') + ' · ₹' + amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const payload = JSON.stringify({
-      title, body,
+      title,
+      body,
       icon: firstProduct.image_url || '/icons/icon-192.svg',
       image: firstProduct.image_url || undefined,
       tag: 'yash-beer-sale-' + saleId,
@@ -120,6 +134,9 @@ export default async function handler(req, res) {
     return res.status(result.sent > 0 ? 200 : 502).json(result);
   } catch (error) {
     console.error('Phone sale notification failed', error);
-    return res.status(error.status === 401 ? 401 : 500).json({ error: 'Could not send the sale notification' });
+    return res.status(error.status === 401 ? 401 : 500).json({
+      error: 'Could not send the sale notification',
+      detail: String(error?.message || 'Unknown notification error').slice(0, 240)
+    });
   }
 }
