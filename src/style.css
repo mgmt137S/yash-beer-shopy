@@ -109,3 +109,11 @@
 .sale-image-fallback{width:100%;height:100%;display:grid;place-items:center;font:800 12px Manrope;color:#0c6849;letter-spacing:.4px}
 
 .scanner-focus-button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:8px 11px;border:1px solid #b8d8c9;border-radius:999px;background:#edf8f2;color:#176247;font-weight:700;font-size:12px;white-space:nowrap}.scanner-focus-button:focus-visible{outline:3px solid #1b8b65;outline-offset:2px}
+
+
+/* Temporary browser-only stock confirmation and forecast labels. */
+.recent-additions{margin-top:16px;padding:12px 14px;border:1px solid #d8e9df;border-radius:14px;background:#f7fbf8}
+.recent-additions h4{margin:0 0 8px;font-size:13px;font-weight:800;color:#244b3b}
+.simple-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid #e4eee8;font-size:13px}
+.simple-row:first-of-type{border-top:0}
+.stock-cover{margin-top:8px;font-size:12px;line-height:1.45}
