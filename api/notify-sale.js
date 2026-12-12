@@ -52,6 +52,7 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
   return {
     sent: outcomes.filter(item => item.status === 'fulfilled').length,
     failed: outcomes.filter(item => item.status === 'rejected').length,
+    total: outcomes.length,
     errors: outcomes.filter(item => item.status === 'rejected').map(item => ({
       statusCode: item.reason?.statusCode || null,
       message: String(item.reason?.message || 'Push provider rejected the notification').slice(0, 240)
