@@ -1,3 +1,12 @@
+export function getCaseBreakdown(quantity, capacity) {
+  const units = Math.max(0, Math.trunc(Number(quantity) || 0));
+  const caseCapacity = Math.max(1, Math.trunc(Number(capacity) || 1));
+  return {
+    cases: Math.floor(units / caseCapacity),
+    loose: units % caseCapacity
+  };
+}
+
 export function sortByGodownStock(products, balances) {
   const stockByProduct = new Map(
     (balances || [])
