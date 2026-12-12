@@ -432,7 +432,7 @@ function App(){
  const businessClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(serverNow)).split(':').map(Number);
  const businessMinutes=businessClock[0]*60+businessClock[1];
  const showEveningFridgeReminder=businessMinutes>=1230&&businessMinutes<1320;
-  const fridgeLowItems=products.filter(p=>p.fridge_reminder_enabled===true&&Number(p.fridge_low_stock)>0&&bal(p.id,'fridge')<Number(p.fridge_low_stock)).map(p=>({...p,fridge_add_quantity:Math.max(0,Number(p.fridge_low_stock)-bal(p.id,'fridge'))}));
+  const fridgeLowItems=products.filter(p=>p.fridge_reminder_enabled===true&&Number(p.fridge_low_stock)>=0&&bal(p.id,'fridge')<=Number(p.fridge_low_stock)).map(p=>({...p,fridge_add_quantity:Math.max(1,Number(p.fridge_low_stock)-bal(p.id,'fridge'))}));
  const filtered=products.filter(p=>(p.name+' '+p.barcode).toLowerCase().includes(search.toLowerCase()));
  const godownFiltered=sortByGodownStock(filtered,balances);
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
