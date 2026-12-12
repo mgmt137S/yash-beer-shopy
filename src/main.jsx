@@ -513,6 +513,7 @@ function App(){
   try{
    const rows=await offlineSales.list(session.user.id),row=rows.find(item=>item.idempotency_key===key);
    if(!row||!['blocked','cancel-blocked'].includes(row.status))return;
+   if(row.status==='cancel-blocked'&&!isWithinSaleCancellationWindow(row.scanned_at,estimatedServerNow)){say('The 3-minute cancellation window has expired.');return}
    await offlineSales.update(key,{status:row.status==='cancel-blocked'?'cancel-requested':'pending',last_error:null});
    setPendingOfflineSales(await offlineSales.list(session.user.id));
    if(navigator.onLine)await syncPendingOfflineSales();
