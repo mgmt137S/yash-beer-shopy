@@ -23,10 +23,21 @@ self.addEventListener('push',event=>{
   badge:'/icons/icon-192.svg',
   image:payload.image||undefined,
   tag:payload.tag||('yash-beer-sale-'+Date.now()),
-  renotify:true,
+  renotify:false,
   data:payload.data||{url:'/'}
  };
- event.waitUntil(self.registration.showNotification(title,options));
+ event.waitUntil((async()=>{
+  try{
+   await self.registration.showNotification(title,options);
+  }catch(error){
+   // A missing or unsupported product image must never suppress the sale alert.
+   const fallback={...options};
+   delete fallback.image;
+   delete fallback.icon;
+   delete fallback.badge;
+   await self.registration.showNotification(title,fallback);
+  }
+ })());
 });
 
 self.addEventListener('notificationclick',event=>{
