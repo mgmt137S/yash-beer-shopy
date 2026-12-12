@@ -133,7 +133,8 @@ function App(){
    if(options){
     if(options.scanner!==undefined)setScanner(options.scanner);
     if(options.fridgeSummary!==undefined)setFridgeSummary(options.fridgeSummary);
-    if(options.totalProfit!==undefined)setTotalProfit(options.totalProfit);
+    if(options.grossProfitDisplay!==undefined){setGrossProfitDisplay(options.grossProfitDisplay);setProfitPercentInput(String(options.grossProfitDisplay?.adjustment_percent??0))}
+    if(Array.isArray(options.stockForecast))setStockForecast(options.stockForecast);
     if(options.serverNow)syncServerClock(options.serverNow)
     if(options.dashboardSummary)setDashboardSummary(options.dashboardSummary);
    }
@@ -562,7 +563,7 @@ function App(){
     await Promise.all([removeOld(oldBeerImage,nextBeerImage),removeOld(oldCaseImage,nextCaseImage)]);
    }
    say(saved.created?'New beer added to the complete catalogue':'Beer details updated');
-   setBeerImageFile(null);setCaseImageFile(null);setProductEdit(emptyBeerForm());await refresh();
+   setBeerImageFile(null);setCaseImageFile(null);setProductEdit(emptyBeerForm());setManageBeersOpen(false);await refresh();
   }catch(e){fail(e);await refresh().catch(()=>{})}
   finally{setBusy(false)}
  }
