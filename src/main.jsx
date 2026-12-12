@@ -7,7 +7,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 import { createTimeoutFetch, withTimeout, describeConnectionError } from './startup-utils.js';
 import { shopSnapshots } from './shop-snapshots.js';
 import { offlineSales } from './offline-sales.js';
-import { sortByGodownStock, getGodownLowStockCases } from './inventory-utils.js';
+import { sortByGodownStock, getGodownLowStockCases, getCaseBreakdown } from './inventory-utils.js';
 import { formatIndiaDateTime, indiaTimestampFrom12Hour, isWithinSaleCancellationWindow } from './time-utils.js';
 import { isConfirmedBarcodeSale, resolveSaleProduct } from './sale-utils.js';
 import { decodeScannerPayload } from './scanner-utils.js';
@@ -19,7 +19,7 @@ const indiaDateTimeLocal=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat
 const dateTime=formatIndiaDateTime;
 
 const relative=(v,now=Date.now())=>{const t=Date.parse(v);if(!Number.isFinite(t))return 'Time unavailable';const m=Math.max(0,Math.floor((now-t)/60000));return m<1?'Now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' hour'+(Math.floor(m/60)===1?'':'s')+' ago':Math.floor(m/1440)+' days ago'};
-const cases=(qty,cap)=>({cases:Math.floor((qty||0)/cap),loose:(qty||0)%cap});
+const cases=getCaseBreakdown;
 const stockState=(qty,low,reorder)=>qty===0?'Out of Stock':qty<=reorder?'Reorder':qty<=low?'Low Stock':'OK';
 const nav=[['Dashboard',LayoutDashboard],['Fridge Inventory',Package],['Godown Inventory',Warehouse],['Transfer Stock',ArrowLeftRight],['Reports',ChartNoAxesCombined],['Expenses',Wallet]];
 const PLACEHOLDER_BARCODES=new Set(['1111111111','0000000000','2222222222','2222222232','3333333333']);
