@@ -117,3 +117,13 @@
 .simple-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid #e4eee8;font-size:13px}
 .simple-row:first-of-type{border-top:0}
 .stock-cover{margin-top:8px;font-size:12px;line-height:1.45}
+
+
+/* In-app sale fallback for an open device without browser push permission. */
+.inapp-sale-toast{position:fixed;z-index:120;top:12px;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #c9e5d5;border-radius:16px;background:#f8fffb;box-shadow:0 12px 36px rgba(10,42,29,.18);color:#183c2d}
+.inapp-sale-art{width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;overflow:hidden;border-radius:11px;background:#e8f4ed;font-size:10px;font-weight:900}
+.inapp-sale-art img{width:100%;height:100%;object-fit:contain}
+.inapp-sale-copy{min-width:0;display:grid;gap:3px;flex:1}
+.inapp-sale-copy b{font-size:13px;line-height:1.25}
+.inapp-sale-copy span{font-size:12px;color:#486b5b}
+.inapp-sale-close{border:0;background:transparent;color:#456757;font-size:23px;line-height:1;padding:4px 6px;cursor:pointer}
