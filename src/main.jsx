@@ -105,8 +105,15 @@ function App(){
   setPushBusy(true);
   try{
    const {data,error}=await supabase.auth.getSession();
-   if(error||!data?.session?.access_token)throw new Error('Please sign in again before testing phone notifications.');
-   const response=await fetch('/api/notify-sale',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+data.session.access_token},body:JSON.stringify({test:true})});
+   if(error)throw error;
+   let activeSession=data?.session;
+   if(!activeSession?.access_token)throw new Error('Please sign in again before testing phone notifications.');
+   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){
+    const refreshed=await supabase.auth.refreshSession();
+    if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be refreshed before the test alert.');
+    activeSession=refreshed.data.session;
+   }
+   const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({test:true})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.sent)throw new Error(result.errors?.[0]?.message||result.message||result.error||'Push provider did not confirm delivery.');
    const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
@@ -358,6 +365,24 @@ function App(){
   document.addEventListener('visibilitychange',refreshIfActive);
   return()=>{clearInterval(id);clearInterval(clockPoll);clearInterval(dataRefresh);window.removeEventListener('focus',refreshIfActive);document.removeEventListener('visibilitychange',refreshIfActive)};
  },[session,refresh]);
+ useEffect(()=>{
+  if(!session||!scanner?.enabled||typeof navigator==='undefined'||!navigator.wakeLock)return;
+  let active=true,screenLock=null,requesting=false;
+  const release=async()=>{const current=screenLock;screenLock=null;if(current?.release)await current.release().catch(()=>{})};
+  const acquire=async()=>{
+   if(!active||document.visibilityState!=='visible'||screenLock||requesting)return;
+   requesting=true;
+   try{
+    screenLock=await navigator.wakeLock.request('screen');
+    screenLock.addEventListener('release',()=>{screenLock=null;if(active&&document.visibilityState==='visible')acquire()},{once:true});
+   }catch(wakeError){console.info('Screen wake lock is unavailable; browser and OS power settings still apply',wakeError?.name||'unsupported')}
+   finally{requesting=false}
+  };
+  const onVisibility=()=>{if(document.visibilityState==='visible')acquire();else release()};
+  acquire();
+  document.addEventListener('visibilitychange',onVisibility);
+  return()=>{active=false;document.removeEventListener('visibilitychange',onVisibility);release()};
+ },[session?.user?.id,scanner?.enabled]);
  useEffect(()=>{
   const prune=()=>{
    setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',rows.filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL)));
