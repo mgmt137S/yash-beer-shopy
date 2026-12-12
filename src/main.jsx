@@ -23,11 +23,14 @@ const stockState=(qty,low,reorder)=>qty===0?'Out of Stock':qty<=reorder?'Reorder
 const nav=[['Dashboard',LayoutDashboard],['Godown Inventory',Warehouse],['Transfer Stock',ArrowLeftRight],['Reports',ChartNoAxesCombined],['Expenses',Wallet]];
 const PLACEHOLDER_BARCODES=new Set(['1111111111','0000000000','2222222222','2222222232','3333333333']);
 const isPlaceholderBarcode=value=>PLACEHOLDER_BARCODES.has(String(value||'').trim());
+const RECENT_ACTION_TTL=24*60*60*1000;
+const readRecentActions=key=>{try{const rows=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(rows))return[];const valid=rows.filter(row=>row&&Number.isFinite(Number(row.at))&&Date.now()-Number(row.at)<RECENT_ACTION_TTL);if(valid.length!==rows.length)localStorage.setItem(key,JSON.stringify(valid));return valid}catch{return[]}};
+const writeRecentActions=(key,rows)=>{try{localStorage.setItem(key,JSON.stringify(rows))}catch{}return rows};
 const emptyBeerForm=()=>({id:null,name:'',barcode:'',case_capacity:'12',selling_price:'',purchase_cost:'',image_url:'',case_image_url:'',godown_low_stock:'0',fridge_low_stock:'0',initial_godown_quantity:'0',initial_fridge_quantity:'0'});
 function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
- const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[totalProfit,setTotalProfit]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState(''),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',hourValue:''}),[resetConfirmation,setResetConfirmation]=useState(''),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1',given_at:indiaDateTimeLocal(),reason:''}),[complimentaryHistory,setComplimentaryHistory]=useState([]),[complimentaryStart,setComplimentaryStart]=useState(today()),[complimentaryEnd,setComplimentaryEnd]=useState(today()),[complimentaryLoading,setComplimentaryLoading]=useState(false),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false);
+ const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitPercentInput,setProfitPercentInput]=useState('0'),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',hourValue:''}),[resetConfirmation,setResetConfirmation]=useState(''),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[grossProfitDisplay,setGrossProfitDisplay]=useState(null);
  const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false);
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
@@ -176,7 +179,8 @@ function App(){
        const optional=await Promise.allSettled([
         supabase.from('scanner_settings').select('*').eq('id',true).maybeSingle(),
         supabase.rpc('get_fridge_stock_summary'),
-        supabase.rpc('get_total_profit')
+        supabase.rpc('get_gross_profit_display'),
+        supabase.rpc('get_stock_coverage_forecast')
        ]);
        const optionalFailures=[];
        const readOptional=(result,label)=>{
@@ -186,13 +190,15 @@ function App(){
        };
        const scannerData=readOptional(optional[0],'scanner settings');
        const fridgeData=readOptional(optional[1],'fridge summary');
-       const profitData=readOptional(optional[2],'total profit');
+       const profitData=readOptional(optional[2],'gross profit display');
+       const forecastData=readOptional(optional[3],'stock coverage forecast');
        
        if(scannerData!==undefined)setScanner(scannerData);
        if(fridgeData!==undefined){setFridgeSummary(fridgeData);if(fridgeData?.complimentary_stock!==undefined)setComplimentaryInput(String(fridgeData.complimentary_stock))}
-       if(profitData!==undefined)setTotalProfit(Number(profitData||0));
+       if(profitData!==undefined){setGrossProfitDisplay(profitData);setProfitPercentInput(String(profitData?.adjustment_percent??0))}
+       if(Array.isArray(forecastData))setStockForecast(forecastData);
        
-       shopSnapshots.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,totalProfit:profitData===undefined?undefined:Number(profitData||0),dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
+       shopSnapshots.saveOptions({scanner:scannerData,fridgeSummary:fridgeData,grossProfitDisplay:profitData,stockForecast:forecastData,dashboardSummary:ds.data,serverNow:ds.data?.server_time||null}).catch(cacheError=>console.warn('Optional offline data was not saved',cacheError));
        if(optionalFailures.length)setError('Some optional data is temporarily unavailable ('+optionalFailures.join(', ')+'). Refresh to retry; core shop data is loaded.');
       }catch(optionalError){setError('Optional shop panels could not be refreshed. Core shop data is still available. '+describeConnectionError(optionalError))}
       finally{optionalInFlight.current=false}
@@ -351,8 +357,17 @@ function App(){
   document.addEventListener('visibilitychange',refreshIfActive);
   return()=>{clearInterval(id);clearInterval(clockPoll);clearInterval(dataRefresh);window.removeEventListener('focus',refreshIfActive);document.removeEventListener('visibilitychange',refreshIfActive)};
  },[session,refresh]);
+ useEffect(()=>{
+  const prune=()=>{
+   setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',rows.filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL)));
+   setRecentTransfers(rows=>writeRecentActions('yash-beer-shop:recent-fridge-transfers',rows.filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL)));
+  };
+  prune();
+  const timer=setInterval(prune,60000);
+  return()=>clearInterval(timer);
+ },[]);
  useEffect(()=>{if(page!=='Admin Panel'||!admin)return;supabase.rpc('get_system_health').then(({data,error})=>{if(error)fail(error);else setHealth(data)})},[page,admin]);
- useEffect(()=>{if(page==='Admin Panel'&&admin)loadComplimentaryHistory()},[page,admin,complimentaryStart,complimentaryEnd]);
+ 
  useEffect(()=>{if(page!=='Admin Panel'||!admin||!session)return;let active=true;setAnalyticsLoading(true);supabase.rpc('get_recent_analytics_snapshots',{p_days:30}).then(({data,error})=>{if(!active)return;if(error){fail(error);return;}setScheduledAnalytics(Array.isArray(data)?data:[])}).finally(()=>{if(active)setAnalyticsLoading(false)});return()=>{active=false}},[page,admin,session]);
  useEffect(()=>{if(page!=='Reports'||!session||!reportDate)return;const [year,month,dayOfMonth]=reportDate.split('-').map(Number);const d=new Date(Date.UTC(year,month-1,dayOfMonth));const isoDate=value=>value.toISOString().slice(0,10);let start=reportDate,end=reportDate;if(reportMode==='week'){const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);start=isoDate(d);const z=new Date(d);z.setUTCDate(z.getUTCDate()+6);end=isoDate(z)}else if(reportMode==='month'){start=reportDate.slice(0,7)+'-01';const z=new Date(Date.UTC(year,month,0));end=isoDate(z)}else if(reportMode==='year'){start=reportDate.slice(0,4)+'-01-01';end=reportDate.slice(0,4)+'-12-31'}else if(reportMode==='custom'){start=customStart;end=customEnd}if(!start||!end||end<start)return;supabase.rpc('get_business_report',{p_start_date:start,p_end_date:end}).then(({data,error})=>{if(error)fail(error);else setReportData(data)});},[page,reportDate,reportMode,customStart,customEnd,session,reportRefreshToken]);
  const bal=(id,loc)=>balances.find(x=>x.product_id===id&&x.location===loc)?.quantity||0;
@@ -464,7 +479,7 @@ function App(){
   window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',refocusAfterWake);
   return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',refocusAfterWake);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current=''}
  },[]);
- async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const n=Number(stockForm.cases),qty=n*p.case_capacity;if(!Number.isInteger(n)||n<=0)throw Error('Enter a whole number of cases');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:Number(stockForm.unit_cost||p.purchase_cost),p_supplier:stockForm.supplier||null,p_invoice_reference:stockForm.invoice_reference||null,p_purchase_date:date,p_notes:stockForm.notes||null});say('Godown cases added');setStockForm({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
+ async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const n=Number(stockForm.cases),qty=n*p.case_capacity;if(!Number.isInteger(n)||n<=0)throw Error('Enter a whole number of cases');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:Number(p.purchase_cost||0),p_supplier:null,p_invoice_reference:null,p_purchase_date:date,p_notes:null});setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',[{product_id:p.id,name:p.name,cases:n,at:Date.now()},...rows].filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL).slice(0,20)));say('Godown cases added');setStockForm({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function transfer(e){
   e.preventDefault();setBusy(true);
   try{
@@ -478,6 +493,8 @@ function App(){
     return {product_id:product.id,quantity};
    });
    await invoke('transfer_many_to_fridge',{p_idempotency_key:createScanId(),p_transfers:transfers,p_notes:'Bulk fridge transfer'});
+   const recentRows=transfers.map(row=>{const product=products.find(item=>item.id===row.product_id);return{product_id:row.product_id,name:product?.name||'Beer',cases:row.quantity/Number(product?.case_capacity||1),at:Date.now()}});
+   setRecentTransfers(rows=>writeRecentActions('yash-beer-shop:recent-fridge-transfers',[...recentRows,...rows].filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL).slice(0,30)));
    say('Bulk transfer completed · '+transfers.length+' product(s)');
    setBulkTransfer({});await refresh();
   }catch(e){fail(e)}finally{setBusy(false)}
@@ -485,18 +502,6 @@ function App(){
  async function addExpense(e){e.preventDefault();setBusy(true);try{await invoke('add_expense',{p_amount:Number(expenseForm.amount),p_category:expenseForm.category,p_description:expenseForm.description||null,p_expense_date:date});setExpenseForm({amount:'',category:'electricity',description:''});say('Expense saved');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function initialize(e){e.preventDefault();setBusy(true);try{const rows=products.map(p=>({product_id:p.id,godown_quantity:Number(opening[p.id]?.g||0)*p.case_capacity,fridge_quantity:0}));if(rows.some(r=>!Number.isInteger(r.godown_quantity)||!Number.isInteger(r.fridge_quantity)||r.godown_quantity<0||r.fridge_quantity<0))throw Error('Stock must be whole non-negative units');await invoke('initialize_opening_stock',{p_rows:rows,p_starting_date:date});say('Initial stock saved. Setup is now locked.');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function initializeFridge(e){e.preventDefault();setBusy(true);try{const rows=products.map(p=>({product_id:p.id,fridge_quantity:Number(fridgeOpening[p.id]?.cases||0)*p.case_capacity+Number(fridgeOpening[p.id]?.loose||0)}));if(rows.some(r=>!Number.isInteger(r.fridge_quantity)||r.fridge_quantity<0))throw Error('Fridge quantities must be whole non-negative units');await invoke('initialize_fridge_stock',{p_rows:rows,p_complimentary_stock:Number(fridgeComplimentary)});say('First-time fridge stock setup completed');setFridgeOpening({});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
- async function loadComplimentaryHistory(){
-  if(!admin||!complimentaryStart||!complimentaryEnd||complimentaryEnd<complimentaryStart)return;
-  setComplimentaryLoading(true);
-  try{
-   const from=new Date(complimentaryStart+'T00:00:00+05:30').toISOString();
-   const to=new Date(new Date(complimentaryEnd+'T00:00:00+05:30').getTime()+86400000).toISOString();
-   const {data,error}=await supabase.from('complimentary_entries').select('id,product_id,quantity,given_at,reason,products(name)').gte('given_at',from).lt('given_at',to).order('given_at',{ascending:false}).limit(1000);
-   if(error)throw error;
-   setComplimentaryHistory(data||[]);
-  }catch(e){fail(e)}
-  finally{setComplimentaryLoading(false)}
- }
  async function submitComplimentary(e){
   e.preventDefault();
   if(complimentarySubmitRef.current)return;
@@ -509,21 +514,20 @@ function App(){
    const result=await invoke('record_complimentary_entry',{p_product_id:complimentaryForm.product_id,p_quantity:quantity,p_given_at:new Date().toISOString(),p_reason:null,p_idempotency_key:createScanId()});
    if(!result?.entry_id)throw new Error('Server did not confirm the complimentary entry');
    say(result.duplicate?'Complimentary entry was already recorded':'Complimentary beer recorded · fridge stock deducted');
-   setComplimentaryForm(v=>({...v,quantity:'1',reason:''}));
+   setComplimentaryForm(v=>({...v,quantity:'1'}));
    await refresh();
-   await loadComplimentaryHistory();
   }catch(e){fail(e)}
   finally{complimentarySubmitRef.current=false;setBusy(false)}
  }
- async function saveTotalProfit(e){e.preventDefault();setBusy(true);try{await invoke('set_total_profit_baseline',{p_amount:Number(profitInput)});setProfitInput('');await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function saveProfitPercentage(e){
   e.preventDefault();setBusy(true);
   try{
    const percent=Number(profitPercentInput);
-   if(!Number.isFinite(percent)||percent < -100||percent > 1000)throw Error('Percentage must be between -100 and 1000');
-   const result=await invoke('adjust_total_profit_by_percent',{p_percent:percent});
-   setProfitPercentInput('');
-   say('Profit adjusted by '+percent+'% · '+money(result?.adjustment||0)+' ledger adjustment');
+   if(![0,10,20,30,40,50,60].includes(percent))throw Error('Choose 0%, 10%, 20%, 30%, 40%, 50% or 60%');
+   const result=await invoke('set_gross_profit_display_adjustment',{p_percent:percent});
+   setGrossProfitDisplay(result);
+   setProfitPercentInput(String(result?.adjustment_percent??percent));
+   say('Gross profit display updated to '+percent+'%');
    await refresh();
   }catch(e){fail(e)}finally{setBusy(false)}
  }
@@ -562,7 +566,7 @@ function App(){
   }catch(e){fail(e);await refresh().catch(()=>{})}
   finally{setBusy(false)}
  }
- const productCard=(p,loc)=>{const q=bal(p.id,loc),c=cases(q,p.case_capacity),state=stockState(q,p[loc+'_low_stock'],p[loc+'_reorder_stock']);return <article className="product-card" key={p.id}><div className="product-art">{loc==='godown'&&p.case_image_url?<img className="product-image" src={p.case_image_url} alt={p.name+' case'}/>:<Package size={34}/>}</div><div className="product-title">{p.name}</div><div className="muted">{p.case_capacity} units per case</div><div className="quantity"><b>{loc==='godown'?c.cases:q}</b> {loc==='godown'?'cases':'units'}</div><div className={'status '+state.toLowerCase().replaceAll(' ','-')}>{state}</div></article>};
+ const productCard=(p,loc)=>{const q=bal(p.id,loc),c=cases(q,p.case_capacity),state=stockState(q,p[loc+'_low_stock'],p[loc+'_reorder_stock']),forecast=loc==='godown'?stockForecast.find(row=>row.product_id===p.id):null,cover=forecast?.days_to_stockout===null||forecast?.confidence==='insufficient'?'Not enough sales data':Number(forecast?.days_to_stockout)===0?'0 Days':Number.isFinite(Number(forecast?.days_to_stockout))?Math.floor(Number(forecast.days_to_stockout))===Math.ceil(Number(forecast.days_to_stockout))?Math.round(Number(forecast.days_to_stockout))+' Days':Math.floor(Number(forecast.days_to_stockout))+'–'+Math.ceil(Number(forecast.days_to_stockout))+' Days':'Not enough sales data';return <article className="product-card" key={p.id}><div className="product-art">{loc==='godown'&&p.case_image_url?<img className="product-image" src={p.case_image_url} alt={p.name+' case'}/>:<Package size={34}/>}</div><div className="product-title">{p.name}</div><div className="muted">{p.case_capacity} units per case</div><div className="quantity"><b>{loc==='godown'?c.cases:q}</b> {loc==='godown'?'cases':'units'}</div>{loc==='godown'&&<div className="muted stock-cover">Estimated stock coverage: <b>{cover}</b>{forecast?.confidence==='provisional'&&<small className="block">Provisional · {forecast.valid_days} valid day(s)</small>}</div>}<div className={'status '+state.toLowerCase().replaceAll(' ','-')}>{state}</div></article>};
  if(!supabase)return <div className="setup-screen"><div className="login-card"><h1>YASH BEER SHOP</h1><p>Supabase configuration is not set yet.</p><p className="muted">Production connection settings are unavailable. Contact the administrator.</p></div></div>;
  if(!authReady)return <div className="loading" role="status"><LoaderCircle className="spin"/> Checking your secure login…</div>;
  if(authError)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Could not verify your login</h2><p>{authError}</p><button className="primary full" onClick={retryAuth}>Retry connection</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut().catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setAuthError('');setAuthReady(true)}}>Return to sign in</button></section></div>;
