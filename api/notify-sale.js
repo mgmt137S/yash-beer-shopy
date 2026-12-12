@@ -3,10 +3,13 @@ import webpush from 'web-push';
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
 
-async function supabaseRequest(path, accessToken, method = 'GET') {
+async function supabaseRequest(path, accessToken, method = 'GET', body, prefer = 'return=minimal') {
+  const headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' };
+  if (prefer) headers.Prefer = prefer;
   const response = await fetch(SUPABASE_URL + '/rest/v1/' + path, {
     method,
-    headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json', Prefer: 'return=minimal' }
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
   const text = await response.text();
   let data = null;
@@ -36,9 +39,11 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
     } catch (error) {
       if (error.statusCode === 404 || error.statusCode === 410) {
         await supabaseRequest(
-          'push_subscriptions?endpoint=eq.' + encodeURIComponent(subscription.endpoint),
+          'rpc/delete_shop_push_subscription_for_notification',
           accessToken,
-          'DELETE'
+          'POST',
+          { p_endpoint: subscription.endpoint },
+          null
         ).catch(() => {});
       }
       throw error;
@@ -66,7 +71,15 @@ export default async function handler(req, res) {
     const authResponse = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken } });
     if (!authResponse.ok) return res.status(401).json({ error: 'Your shop session is invalid or expired' });
     const user = await authResponse.json();
-    const subscriptions = await supabaseRequest('push_subscriptions?select=id,endpoint,p256dh,auth', accessToken);
+    // Notify every registered device belonging to either authorized shop account.
+    // The database RPC checks the caller's staff role before returning subscriptions.
+    const subscriptions = await supabaseRequest(
+      'rpc/get_shop_push_subscriptions_for_notification',
+      accessToken,
+      'POST',
+      {},
+      null
+    );
     if (req.body?.test === true) {
       if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, message: 'No phone is subscribed for this account yet' });
       const testPayload = JSON.stringify({
