@@ -482,7 +482,17 @@ function App(){
    say('Sale completed successfully');
    // Keep the scanner queue moving; do not wait for the full dashboard refresh.
    refresh().catch(refreshError=>console.warn('Post-sale dashboard refresh is pending',refreshError));setReportRefreshToken(v=>v+1);
-  }catch(e){showScanPopup({kind:'failed',ok:false,heading:'SALE FAILED',product,message:e?.message||'The server could not confirm this sale. Please check the connection and try again.'});fail(e)}
+  }catch(e){
+   const networkFailure=!navigator.onLine||e?.status===0||/failed to fetch|network request|network error|timeout|connection lost|offline/i.test(String(e?.message||''));
+   if(networkFailure&&session?.user?.id&&setup?.data_epoch){
+    try{
+     await offlineSales.enqueue({idempotency_key:key,barcode:code,product_id:product.id,quantity:1,scanned_at:scannedAt,data_epoch:setup.data_epoch,user_id:session.user.id,product_snapshot:{id:product.id,name:product.name,brand:product.brand,size_ml:product.size_ml,selling_price:product.selling_price,image_url:product.image_url}});
+     setPendingOfflineSales(await offlineSales.list(session.user.id));
+     showScanPopup({kind:'success',ok:true,heading:'SALE SAVED · PENDING SYNC',product,amount:Number(product.selling_price||0),quantity:1,transactionAt:scannedAt,message:'Connection dropped during sale. The same transaction ID is safely queued and will sync once online.'});
+     say('Connection lost. Sale saved for automatic sync.');
+    }catch(storageError){showScanPopup({kind:'failed',ok:false,heading:'SALE NOT SAVED',product,message:'Connection failed and this browser could not persist the transaction. No sale was confirmed.'});fail(storageError)}
+   }else{showScanPopup({kind:'failed',ok:false,heading:'SALE FAILED',product,message:e?.message||'The server could not confirm this sale. Please check the connection and try again.'});fail(e)}
+  }
   finally{scanProcessingRef.current=false;setScanBusy(false);setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),80)}
  }
  async function discardPendingOfflineSale(key){try{await offlineSales.remove(key);setPendingOfflineSales(await offlineSales.list(session.user.id));say('Pending offline sale cancelled on this device. It will not be synchronized.')}catch(error){fail(error)}}
