@@ -19,6 +19,41 @@ async function supabaseRequest(path, accessToken, method = 'GET') {
   return data;
 }
 
+async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
+  webpush.setVapidDetails(
+    process.env.VAPID_SUBJECT || 'https://beer-shopy.vercel.app',
+    process.env.VITE_VAPID_PUBLIC_KEY,
+    process.env.VAPID_PRIVATE_KEY
+  );
+  const outcomes = await Promise.allSettled(subscriptions.map(async subscription => {
+    try {
+      await webpush.sendNotification(
+        { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+        payload,
+        { TTL: 3600 }
+      );
+      return 'sent';
+    } catch (error) {
+      if (error.statusCode === 404 || error.statusCode === 410) {
+        await supabaseRequest(
+          'push_subscriptions?endpoint=eq.' + encodeURIComponent(subscription.endpoint),
+          accessToken,
+          'DELETE'
+        ).catch(() => {});
+      }
+      throw error;
+    }
+  }));
+  return {
+    sent: outcomes.filter(item => item.status === 'fulfilled').length,
+    failed: outcomes.filter(item => item.status === 'rejected').length,
+    errors: outcomes.filter(item => item.status === 'rejected').map(item => ({
+      statusCode: item.reason?.statusCode || null,
+      message: String(item.reason?.message || 'Push provider rejected the notification').slice(0, 240)
+    }))
+  };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!SUPABASE_URL || !SUPABASE_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VITE_VAPID_PUBLIC_KEY) {
@@ -31,6 +66,19 @@ export default async function handler(req, res) {
     const authResponse = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken } });
     if (!authResponse.ok) return res.status(401).json({ error: 'Your shop session is invalid or expired' });
     const user = await authResponse.json();
+    const subscriptions = await supabaseRequest('push_subscriptions?select=id,endpoint,p256dh,auth', accessToken);
+    if (req.body?.test === true) {
+      if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, message: 'No phone is subscribed for this account yet' });
+      const testPayload = JSON.stringify({
+        title: 'YASH BEER SHOP · Test notification',
+        body: 'Phone push delivery is working on this device.',
+        icon: '/icons/icon-192.svg',
+        tag: 'yash-beer-shop-push-test-' + Date.now(),
+        data: { url: '/', userId: user.id, test: true }
+      });
+      const result = await sendPushToSubscriptions(subscriptions, testPayload, accessToken);
+      return res.status(result.sent > 0 ? 200 : 502).json(result);
+    }
     const saleId = String(req.body?.sale_id || '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saleId)) {
       return res.status(400).json({ error: 'A valid completed sale ID is required' });
@@ -39,8 +87,7 @@ export default async function handler(req, res) {
     if (!sales?.length) return res.status(404).json({ error: 'Completed sale not found for this signed-in account' });
     const lines = await supabaseRequest('sale_items?select=quantity,selling_price_snapshot,line_total,products(name,image_url)&sale_id=eq.' + encodeURIComponent(saleId), accessToken);
     if (!lines?.length) return res.status(404).json({ error: 'Sale item details are unavailable' });
-    const subscriptions = await supabaseRequest('push_subscriptions?select=id,endpoint,p256dh,auth', accessToken);
-    if (!subscriptions?.length) return res.status(200).json({ sent: 0, message: 'No phone is subscribed for this account yet' });
+    if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, message: 'No phone is subscribed for this account yet' });
 
     const quantity = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
     const amount = Number(sales[0].total_amount || 0);
@@ -55,20 +102,8 @@ export default async function handler(req, res) {
       data: { url: '/', saleId, userId: user.id }
     });
 
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://beer-shopy.vercel.app', process.env.VITE_VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
-    const outcomes = await Promise.allSettled(subscriptions.map(async subscription => {
-      try {
-        await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, payload, { TTL: 3600 });
-        return 'sent';
-      } catch (error) {
-        if (error.statusCode === 404 || error.statusCode === 410) {
-          await supabaseRequest('push_subscriptions?endpoint=eq.' + encodeURIComponent(subscription.endpoint), accessToken, 'DELETE').catch(() => {});
-        }
-        throw error;
-      }
-    }));
-    const sent = outcomes.filter(item => item.status === 'fulfilled').length;
-    return res.status(200).json({ sent, failed: outcomes.length - sent });
+    const result = await sendPushToSubscriptions(subscriptions, payload, accessToken);
+    return res.status(result.sent > 0 ? 200 : 502).json(result);
   } catch (error) {
     console.error('Phone sale notification failed', error);
     return res.status(error.status === 401 ? 401 : 500).json({ error: 'Could not send the sale notification' });
