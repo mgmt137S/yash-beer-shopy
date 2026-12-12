@@ -17,5 +17,6 @@ export const offlineSales={
  async enqueue(sale){const db=await openDb();const tx=db.transaction(STORE,'readwrite');return requestValue(tx.objectStore(STORE).add({...sale,created_at:sale.created_at||new Date().toISOString()}),tx)},
  async list(userId){const db=await openDb();const tx=db.transaction(STORE,'readonly');const rows=await requestValue(tx.objectStore(STORE).getAll(),tx);return (rows||[]).filter(row=>!userId||row.user_id===userId).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)))},
  async remove(key){const db=await openDb();const tx=db.transaction(STORE,'readwrite');return requestValue(tx.objectStore(STORE).delete(key),tx)},
+ async update(key,patch){const db=await openDb();const readTx=db.transaction(STORE,'readonly');const current=await requestValue(readTx.objectStore(STORE).get(key),readTx);if(!current)return null;const writeTx=db.transaction(STORE,'readwrite');return requestValue(writeTx.objectStore(STORE).put({...current,...patch,idempotency_key:key}),writeTx)},
  async clearUser(userId){const rows=await this.list(userId);for(const row of rows)await this.remove(row.idempotency_key);return rows.length}
 };

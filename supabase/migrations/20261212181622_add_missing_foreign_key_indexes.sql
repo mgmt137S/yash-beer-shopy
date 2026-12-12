@@ -1,0 +1,9 @@
+create index if not exists cancelled_scan_keys_actor_id_idx on private.cancelled_scan_keys(actor_id);
+create index if not exists fridge_transfer_batches_actor_id_idx on private.fridge_transfer_batches(actor_id);
+create index if not exists profit_ledger_actor_id_idx on private.profit_ledger(actor_id);
+create index if not exists sale_cancellations_actor_id_idx on private.sale_cancellations(actor_id);
+create index if not exists complimentary_entries_actor_id_idx on public.complimentary_entries(actor_id);
+create index if not exists fridge_daily_openings_created_by_idx on public.fridge_daily_openings(created_by);
+create index if not exists fridge_settings_updated_by_idx on public.fridge_settings(updated_by);
+create index if not exists profit_settings_updated_by_idx on public.profit_settings(updated_by);
+create index if not exists sales_cancelled_by_idx on public.sales(cancelled_by);
