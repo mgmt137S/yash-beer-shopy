@@ -39,6 +39,17 @@ function App(){
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
  const urlBase64ToUint8Array=value=>{const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=window.atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)))};
+const bufferToBase64Url=value=>{const bytes=new Uint8Array(value);let binary='';for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return window.btoa(binary).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')};
+const pushSubscriptionMatchesKey=(subscription,publicKey)=>{const current=subscription?.options?.applicationServerKey;if(!current)return false;try{return bufferToBase64Url(current)===String(publicKey||'').replace(/=+$/,'')}catch{return false}};
+async function getOrCreatePushSubscription(registration,publicKey){
+ let subscription=await registration.pushManager.getSubscription();
+ if(subscription&&!pushSubscriptionMatchesKey(subscription,publicKey)){
+  await subscription.unsubscribe().catch(()=>false);
+  subscription=null;
+ }
+ if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(publicKey)});
+ return subscription;
+}
  async function savePhoneSubscription(subscription){
   const serialized=subscription?.toJSON?.();
   if(!serialized?.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
@@ -59,7 +70,7 @@ function App(){
    if(permission!=='granted'){setPushStatus('off');throw new Error('Notification permission was not granted.')}
    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
    await navigator.serviceWorker.ready;
-   const subscription=await registration.pushManager.getSubscription()||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(vapidPublicKey)});
+   const subscription=await getOrCreatePushSubscription(registration,vapidPublicKey);
    const serialized=subscription.toJSON();
    if(!serialized.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
    await savePhoneSubscription(subscription);
@@ -289,10 +300,12 @@ function App(){
    if(!active||syncing||Notification.permission!=='granted')return;
    syncing=true;
    try{
-    const registration=await navigator.serviceWorker.getRegistration('/');
-    const existing=await registration?.pushManager.getSubscription();
+    const vapidPublicKey=import.meta.env.VITE_VAPID_PUBLIC_KEY;
+    if(!vapidPublicKey)throw new Error('Phone notification configuration is missing.');
+    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+    await navigator.serviceWorker.ready;
+    const existing=await getOrCreatePushSubscription(registration,vapidPublicKey);
     if(!active)return;
-    if(!existing){setPushStatus('off');return}
     await savePhoneSubscription(existing);
     if(active)setPushStatus('enabled');
    }catch(syncError){
