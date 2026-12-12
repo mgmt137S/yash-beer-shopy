@@ -127,3 +127,6 @@
 .inapp-sale-copy b{font-size:13px;line-height:1.25}
 .inapp-sale-copy span{font-size:12px;color:#486b5b}
 .inapp-sale-close{border:0;background:transparent;color:#456757;font-size:23px;line-height:1;padding:4px 6px;cursor:pointer}
+
+.form-grid label.reminder-toggle{display:flex;flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap}
+.form-grid label.reminder-toggle input[type="checkbox"]{width:18px;height:18px;flex:0 0 auto;margin:0;accent-color:#08764e}
