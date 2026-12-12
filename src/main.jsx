@@ -5,7 +5,7 @@ import { LayoutDashboard, Beer, Package, Warehouse, ArrowLeftRight, ChartNoAxesC
 import './style.css';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabase-config.js';
 import { createTimeoutFetch, withTimeout, describeConnectionError } from './startup-utils.js';
-import { shopSnapshots } from './shop-snapshots.js';
+import { shopSnapshots, pendingSales } from './shop-snapshots.js';
 import { sortByGodownStock, getGodownLowStockCases } from './inventory-utils.js';
 import { formatIndiaDateTime, formatIndiaHour, isWithinSaleCancellationWindow } from './time-utils.js';
 import { isConfirmedBarcodeSale, resolveSaleProduct } from './sale-utils.js';
@@ -30,7 +30,7 @@ const emptyBeerForm=()=>({id:null,name:'',barcode:'',case_capacity:'12',selling_
 function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
- const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState(''),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',hourValue:''}),[resetConfirmation,setResetConfirmation]=useState(''),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[totalProfit,setTotalProfit]=useState(null),[inAppSaleNotification,setInAppSaleNotification]=useState(null);
+ const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:'',unit_cost:'',supplier:'',invoice_reference:'',notes:''}),[transferForm,setTransferForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[complimentaryInput,setComplimentaryInput]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState(''),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',hourValue:''}),[resetConfirmation,setResetConfirmation]=useState(''),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[totalProfit,setTotalProfit]=useState(null),[inAppSaleNotification,setInAppSaleNotification]=useState(null),[pendingOfflineSales,setPendingOfflineSales]=useState([]),[offlineSyncBusy,setOfflineSyncBusy]=useState(false);
  const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null);
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
@@ -416,7 +416,7 @@ function App(){
  
  useEffect(()=>{if(page!=='Admin Panel'||!admin||!session)return;let active=true;setAnalyticsLoading(true);supabase.rpc('get_recent_analytics_snapshots',{p_days:14}).then(({data,error})=>{if(!active)return;if(error){fail(error);return;}setScheduledAnalytics(Array.isArray(data)?data:[])}).finally(()=>{if(active)setAnalyticsLoading(false)});return()=>{active=false}},[page,admin,session]);
  useEffect(()=>{if(page!=='Reports'||!session||!reportDate)return;const [year,month,dayOfMonth]=reportDate.split('-').map(Number);const d=new Date(Date.UTC(year,month-1,dayOfMonth));const isoDate=value=>value.toISOString().slice(0,10);let start=reportDate,end=reportDate;if(reportMode==='week'){const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);start=isoDate(d);const z=new Date(d);z.setUTCDate(z.getUTCDate()+6);end=isoDate(z)}else if(reportMode==='month'){start=reportDate.slice(0,7)+'-01';const z=new Date(Date.UTC(year,month,0));end=isoDate(z)}else if(reportMode==='year'){start=reportDate.slice(0,4)+'-01-01';end=reportDate.slice(0,4)+'-12-31'}else if(reportMode==='custom'){start=customStart;end=customEnd}if(!start||!end||end<start)return;supabase.rpc('get_business_report',{p_start_date:start,p_end_date:end}).then(({data,error})=>{if(error)fail(error);else setReportData(data)});},[page,reportDate,reportMode,customStart,customEnd,session,reportRefreshToken]);
- const bal=(id,loc)=>balances.find(x=>x.product_id===id&&x.location===loc)?.quantity||0;
+ const bal=(id,loc)=>{const serverQuantity=balances.find(x=>x.product_id===id&&x.location===loc)?.quantity||0;if(loc!=='fridge'||!session?.user?.id)return serverQuantity;const pendingQuantity=pendingOfflineSales.filter(row=>row.status==='pending'&&row.user_id===session.user.id&&row.data_epoch===setup?.data_epoch&&row.product_id===id).length;return Math.max(0,serverQuantity-pendingQuantity)};
  const todaySales=sales.filter(s=>s.status==='completed'&&todayDate(s.created_at)===date),todayItems=items.filter(i=>todaySales.some(s=>s.id===i.sale_id));
  const total=dashboardSummary?Number(dashboardSummary.sales||0):todaySales.reduce((a,s)=>a+Number(s.total_amount),0),cost=dashboardSummary?Number(dashboardSummary.cost_of_goods_sold||0):todaySales.reduce((a,s)=>a+Number(s.total_cost),0),gross=dashboardSummary?Number(dashboardSummary.gross_profit||0):total-cost;
  const expenseTotal=dashboardSummary?Number(dashboardSummary.expenses||0):expenses.filter(e=>e.expense_date===date).reduce((a,e)=>a+Number(e.amount),0);
@@ -431,6 +431,82 @@ function App(){
  const filtered=products.filter(p=>(p.name+' '+p.barcode).toLowerCase().includes(search.toLowerCase()));
  const godownFiltered=sortByGodownStock(filtered,balances);
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
+ const isTransientNetworkError=error=>{
+  const status=Number(error?.status||error?.statusCode||0),message=String(error?.message||error||'').toLowerCase();
+  if([401,403,404,409,422].includes(status))return false;
+  if(status===0||[408,425,429].includes(status)||status>=500)return true;
+  return error?.name==='TypeError'||/failed to fetch|network error|network request failed|load failed|connection reset|connection lost|timed? ?out|offline|internet connection/i.test(message);
+ };
+ async function loadPendingOfflineSales(){
+  if(!session?.user?.id){setPendingOfflineSales([]);return}
+  try{setPendingOfflineSales(await pendingSales.list(session.user.id))}
+  catch(storageError){console.warn('Pending offline sales could not be loaded',storageError);setError('Local offline-sale storage is unavailable. Do not scan while offline until storage is restored.')}
+ }
+ async function queueOfflineBarcodeSale({code,product,scannedAt,idempotencyKey,dataEpoch}){
+  if(!session?.user?.id||!dataEpoch)throw new Error('The signed-in shop account and current business period are required before saving an offline sale.');
+  const record={
+   id:idempotencyKey,idempotency_key:idempotencyKey,user_id:session.user.id,
+   product_id:product.id,product_name:product.name,barcode:code,
+   selling_price:Number(product.selling_price||0),purchase_cost:Number(product.purchase_cost||0),
+   image_url:product.image_url||null,scanned_at:scannedAt,data_epoch:dataEpoch,
+   status:'pending',created_at:new Date().toISOString(),last_error:null
+  };
+  await pendingSales.save(record);
+  setPendingOfflineSales(await pendingSales.list(session.user.id));
+  showScanPopup({kind:'success',ok:true,heading:'SALE SAVED OFFLINE · PENDING SYNC',product,amount:record.selling_price,quantity:1,transactionAt:scannedAt,message:'Saved securely on this device. It will sync when internet returns. It is not yet included in server reports or notifications.'});
+  say('Offline sale saved. Waiting for internet to sync.');
+ }
+ async function syncPendingOfflineSales(){
+  if(offlineSyncBusy||!session?.user?.id||!navigator.onLine||!setup?.data_epoch)return;
+  setOfflineSyncBusy(true);
+  try{
+   const rows=await pendingSales.list(session.user.id);
+   setPendingOfflineSales(rows);
+   let synced=0,changed=false;
+   for(const row of rows){
+    if(row.status!=='pending')continue;
+    if(row.data_epoch!==setup.data_epoch){
+     await pendingSales.update(row.id,{status:'blocked',last_error:'This sale belongs to an older business period. It was not replayed after the business reset.'});
+     changed=true;continue;
+    }
+    const args={p_barcode:row.barcode,p_idempotency_key:row.idempotency_key,p_scanned_at:row.scanned_at,p_data_epoch:row.data_epoch};
+    let response=await supabase.rpc('record_barcode_sale_at',args);
+    const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));
+    if(response.error&&authFailure(response.error)){
+     const refreshed=await supabase.auth.refreshSession();
+     if(!refreshed.error&&refreshed.data.session){setSession(refreshed.data.session);response=await supabase.rpc('record_barcode_sale_at',args)}
+    }
+    if(response.error){
+     if(isTransientNetworkError(response.error))break;
+     await pendingSales.update(row.id,{status:'blocked',last_error:String(response.error.message||'Sale could not be synchronized').slice(0,240)});
+     changed=true;continue;
+    }
+    const result=response.data;
+    if(result?.cancelled||result?.status==='cancelled'){
+     await pendingSales.remove(row.id);changed=true;continue;
+    }
+    if(!isConfirmedBarcodeSale(result)){
+     await pendingSales.update(row.id,{status:'blocked',last_error:'The server did not confirm this queued sale. Please review it before retrying.'});
+     changed=true;continue;
+    }
+    markOwnSale(result.sale_id);
+    await sendSalePushNotification(result.sale_id);
+    setBalances(current=>current.map(balance=>balance.product_id===row.product_id&&balance.location==='fridge'?{...balance,quantity:Math.max(0,Number(balance.quantity||0)-1)}:balance));
+    await pendingSales.remove(row.id);
+    synced++;changed=true;
+   }
+   if(synced>0){
+    await refresh().catch(refreshError=>console.warn('Synced offline sales but the dashboard refresh is pending',refreshError));
+    setReportRefreshToken(value=>value+1);
+    say(synced+' offline sale(s) synced successfully. Phone notifications sent.');
+   }
+   if(changed||rows.length!==pendingOfflineSales.length)setPendingOfflineSales(await pendingSales.list(session.user.id));
+  }catch(syncError){console.warn('Offline sale synchronization paused',syncError)}
+  finally{setOfflineSyncBusy(false)}
+ }
+ useEffect(()=>{loadPendingOfflineSales()},[session?.user?.id]);
+ useEffect(()=>{if(session?.user?.id&&isOnline&&setup?.data_epoch&&pendingOfflineSales.some(row=>row.status==='pending'))syncPendingOfflineSales()},[session?.user?.id,isOnline,setup?.data_epoch,pendingOfflineSales.length]);
+
  async function login(e){e.preventDefault();setBusy(true);setError('');try{if(authMode==='signup'){const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session){say('Account created and signed in.')}else{setNotice('Account request accepted. Please check your email for verification before signing in.')}}else{const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;}}catch(e){fail(e)}finally{setBusy(false)}}
  async function logout(){await shopSnapshots.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut();setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
@@ -446,15 +522,15 @@ function App(){
   if(placeholderBarcode){showScanPopup({kind:'failed',ok:false,heading:'PLACEHOLDER BARCODE',product,message:'This temporary barcode cannot be used for sales. Replace it with the verified manufacturer barcode in Admin Panel.'});say('Placeholder barcode blocked. No sale was recorded.');return}
   if(!manual&&(!scanner?.enabled||!scanner?.auto_sale)){say('Scanner auto-sale is disabled');return}
   if(!product){showScanPopup({kind:'failed',ok:false,heading:'Sale Could Not Be Completed',message:'Barcode not recognized in the current product catalogue'});if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'unknown_barcode',p_barcode:code,p_product_id:null,p_details:{source:'sales_scanner'}}).catch(()=>{});return}
-  if(!session||!navigator.onLine){showScanPopup({kind:'failed',ok:false,heading:'INTERNET CONNECTION REQUIRED',product,message:'No sale was recorded. Reconnect to the internet and scan again.'});say('Scanner sales require an active internet connection.');return}
+  if(!session){showScanPopup({kind:'failed',ok:false,heading:'SHOP LOGIN REQUIRED',product,message:'Sign in to the shop account before scanning a sale.'});return}
   const scanNow=globalThis.performance?.now?.()??Date.now(),duplicateWindow=Math.max(0,Number(scanner?.duplicate_window_ms??350));
   if(scanner?.duplicate_prevention_enabled===true&&lastScanRef.current.code===code&&scanNow-lastScanRef.current.at<duplicateWindow){say('Duplicate scanner event ignored by your Scanner Settings.');return}
   lastScanRef.current={code,at:scanNow};
   scanProcessingRef.current=true;setScanBusy(true);
-  const clock=serverClockRef.current;const scannedAt=new Date(clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()).toISOString(),key=createScanId();
+  const clock=serverClockRef.current;const scannedAt=new Date(clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()).toISOString(),key=createScanId(),epoch=setup?.data_epoch;
   try{
-   const epoch=setup?.data_epoch;
    if(!epoch)throw new Error('Shop business period is not ready. Refresh the app and scan again.');
+   if(!navigator.onLine){await queueOfflineBarcodeSale({code,product,scannedAt,idempotencyKey:key,dataEpoch:epoch});return}
    const authCheck=await withTimeout(supabase.auth.getSession(),12000,'Scanner login check');if(authCheck.error)throw authCheck.error;let activeSession=authCheck.data.session;if(!activeSession)throw new Error('Your shop session has expired. Please sign in again.');if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){const refreshed=await withTimeout(supabase.auth.refreshSession(),15000,'Scanner session refresh');if(refreshed.error||!refreshed.data.session)throw new Error('Could not refresh your shop session. Check your connection, then sign in again if the problem continues.');activeSession=refreshed.data.session;setSession(activeSession)}
    const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const refreshed=await withTimeout(supabase.auth.refreshSession(),15000,'Scanner session recovery');if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be recovered. Please check the connection and sign in again.');setSession(refreshed.data.session);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
    if(!isConfirmedBarcodeSale(data))throw new Error('Server did not confirm the sale. No successful sale was recorded.');
@@ -462,7 +538,14 @@ function App(){
    say('Sale completed successfully');
    // Keep the scanner queue moving; do not wait for the full dashboard refresh.
    refresh().catch(refreshError=>console.warn('Post-sale dashboard refresh is pending',refreshError));setReportRefreshToken(v=>v+1);
-  }catch(e){showScanPopup({kind:'failed',ok:false,heading:'SALE FAILED',product,message:e?.message||'The server could not confirm this sale. Please check the connection and try again.'});fail(e)}
+  }catch(e){
+   if(isTransientNetworkError(e)&&session?.user?.id&&product&&epoch){
+    try{await queueOfflineBarcodeSale({code,product,scannedAt,idempotencyKey:key,dataEpoch:epoch})}
+    catch(queueError){showScanPopup({kind:'failed',ok:false,heading:'OFFLINE SALE NOT SAVED',product,message:queueError?.message||'Local storage failed. No sale was recorded.'});fail(queueError)}
+   }else{
+    showScanPopup({kind:'failed',ok:false,heading:'SALE FAILED',product,message:e?.message||'The server could not confirm this sale. Please check the connection and try again.'});fail(e)
+   }
+  }
   finally{scanProcessingRef.current=false;setScanBusy(false);setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),80)}
  }
  async function processScan(raw,diagnostic=true,manual=false){
