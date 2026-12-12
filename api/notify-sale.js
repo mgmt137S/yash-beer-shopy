@@ -29,25 +29,31 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
     process.env.VAPID_PRIVATE_KEY
   );
   const outcomes = await Promise.allSettled(subscriptions.map(async subscription => {
-    try {
-      await webpush.sendNotification(
-        { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-        payload,
-        { TTL: 3600 }
-      );
-      return 'sent';
-    } catch (error) {
-      if (error.statusCode === 404 || error.statusCode === 410) {
-        await supabaseRequest(
-          'rpc/delete_shop_push_subscription_for_notification',
-          accessToken,
-          'POST',
-          { p_endpoint: subscription.endpoint },
-          null
-        ).catch(() => {});
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await webpush.sendNotification(
+          { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+          payload,
+          { TTL: 3600, urgency: 'high' }
+        );
+        return 'sent';
+      } catch (error) {
+        if (error.statusCode === 404 || error.statusCode === 410) {
+          await supabaseRequest(
+            'rpc/delete_shop_push_subscription_for_notification',
+            accessToken,
+            'POST',
+            { p_endpoint: subscription.endpoint },
+            null
+          ).catch(() => {});
+          throw error;
+        }
+        const retryable = [408, 425, 429].includes(Number(error.statusCode)) || Number(error.statusCode) >= 500;
+        if (!retryable || attempt === 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
       }
-      throw error;
     }
+    throw new Error('Push delivery retry limit reached');
   }));
   return {
     sent: outcomes.filter(item => item.status === 'fulfilled').length,
@@ -131,6 +137,7 @@ export default async function handler(req, res) {
     });
 
     const result = await sendPushToSubscriptions(subscriptions, payload, accessToken);
+    console.info('Sale push delivery result', { saleId, total: result.total, sent: result.sent, failed: result.failed });
     return res.status(result.sent > 0 ? 200 : 502).json(result);
   } catch (error) {
     console.error('Phone sale notification failed', error);
