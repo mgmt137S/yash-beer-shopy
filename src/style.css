@@ -127,3 +127,7 @@
 .inapp-sale-copy b{font-size:13px;line-height:1.25}
 .inapp-sale-copy span{font-size:12px;color:#486b5b}
 .inapp-sale-close{border:0;background:transparent;color:#456757;font-size:23px;line-height:1;padding:4px 6px;cursor:pointer}
+
+.offline-pending-list{margin-top:8px;max-width:100%}
+.offline-pending-list .simple-row{align-items:flex-start;flex-wrap:wrap}
+.offline-pending-list .simple-row span{min-width:0;overflow-wrap:anywhere}
