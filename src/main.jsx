@@ -121,8 +121,20 @@ async function getOrCreatePushSubscription(registration,publicKey){
     if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be refreshed before sending the phone alert.');
     activeSession=refreshed.data.session;
    }
-   const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({sale_id:saleId})});
-   const result=await response.json().catch(()=>({}));
+   let response=null,result={},lastRequestError=null;
+   for(let attempt=0;attempt<3;attempt++){
+    try{
+     response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({sale_id:saleId})});
+     result=await response.json().catch(()=>({}));
+     const retryable=[408,425,429,500,502,504].includes(response.status);
+     if(response.ok||!retryable||attempt===2)break;
+    }catch(requestError){
+     lastRequestError=requestError;
+     if(attempt===2)throw requestError;
+    }
+    await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+   }
+   if(!response)throw lastRequestError||new Error('The phone notification request could not be completed.');
    const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
    if(!response.ok||!result.sent){
     const message=result.errors?.[0]?.message||result.message||result.error||'The push provider did not confirm delivery.';
@@ -304,12 +316,12 @@ async function getOrCreatePushSubscription(registration,publicKey){
   else if(!offlineMode){profileLoadedRef.current=false;setProfile(null);setLoading(false)}
  },[session,refresh]);
  useEffect(()=>{
-  let active=true,syncing=false;
+  let active=true,syncing=false,lastSavedEndpoint='',lastSavedKey='',lastSavedAt=0;
   if(!session){setPushStatus('off');return()=>{active=false}}
   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){setPushStatus('unsupported');return()=>{active=false}}
   if(Notification.permission==='denied'){setPushStatus('denied');return()=>{active=false}}
-  const syncRegisteredSubscription=async()=>{
-   if(!active||syncing||Notification.permission!=='granted')return;
+  const syncRegisteredSubscription=async(forceSave=false)=>{
+   if(!active||syncing||Notification.permission!=='granted'||!navigator.onLine)return;
    syncing=true;
    try{
     const vapidPublicKey=import.meta.env.VITE_VAPID_PUBLIC_KEY;
@@ -318,18 +330,29 @@ async function getOrCreatePushSubscription(registration,publicKey){
     await navigator.serviceWorker.ready;
     const existing=await getOrCreatePushSubscription(registration,vapidPublicKey);
     if(!active)return;
-    await savePhoneSubscription(existing);
+    const endpoint=existing?.endpoint||'';
+    if(!endpoint)throw new Error('The browser push subscription has no endpoint.');
+    const needsSave=forceSave||endpoint!==lastSavedEndpoint||vapidPublicKey!==lastSavedKey||Date.now()-lastSavedAt>=5*60*1000;
+    if(needsSave){
+     await savePhoneSubscription(existing);
+     lastSavedEndpoint=endpoint;
+     lastSavedKey=vapidPublicKey;
+     lastSavedAt=Date.now();
+    }
     if(active)setPushStatus('enabled');
    }catch(syncError){
-    console.warn('Existing phone push subscription could not be synchronized',syncError);
+    console.warn('Existing phone push subscription could not be synchronized; automatic retry will continue',syncError);
     if(active)setPushStatus('off');
    }finally{syncing=false}
   };
-  syncRegisteredSubscription();
-  const onVisible=()=>{if(document.visibilityState==='visible')syncRegisteredSubscription()};
+  syncRegisteredSubscription(true);
+  const onVisible=()=>{if(document.visibilityState==='visible')syncRegisteredSubscription(true)};
+  const onOnline=()=>syncRegisteredSubscription(true);
+  const interval=window.setInterval(()=>syncRegisteredSubscription(false),60000);
   window.addEventListener('focus',onVisible);
+  window.addEventListener('online',onOnline);
   document.addEventListener('visibilitychange',onVisible);
-  return()=>{active=false;window.removeEventListener('focus',onVisible);document.removeEventListener('visibilitychange',onVisible)};
+  return()=>{active=false;window.clearInterval(interval);window.removeEventListener('focus',onVisible);window.removeEventListener('online',onOnline);document.removeEventListener('visibilitychange',onVisible)};
  },[session?.user?.id]);
  useEffect(()=>{
   const handleOffline=()=>{setIsOnline(false);setSyncStatus('OFFLINE')};

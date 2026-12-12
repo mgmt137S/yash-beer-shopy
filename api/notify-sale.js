@@ -38,17 +38,22 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
         );
         return 'sent';
       } catch (error) {
-        if (error.statusCode === 404 || error.statusCode === 410) {
+        if ([401, 403, 404, 410].includes(Number(error.statusCode))) {
+          // A rotated VAPID key or expired browser endpoint makes this device
+          // subscription unusable. Remove only this endpoint; the device will
+          // register a fresh subscription automatically when its app is active.
           await supabaseRequest(
             'rpc/delete_shop_push_subscription_for_notification',
             accessToken,
             'POST',
             { p_endpoint: subscription.endpoint },
             null
-          ).catch(() => {});
+          ).catch(cleanupError => {
+            console.warn('Could not remove stale phone subscription', cleanupError?.message || cleanupError);
+          });
           throw error;
         }
-        const retryable = [408, 425, 429].includes(Number(error.statusCode)) || Number(error.statusCode) >= 500;
+        const retryable = [408, 425, 429, 500, 502, 503, 504].includes(Number(error.statusCode));
         if (!retryable || attempt === 2) throw error;
         await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
       }
