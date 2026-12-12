@@ -223,8 +223,7 @@ function App(){
     const {data,error}=await withTimeout(supabase.rpc('get_dashboard_summary'),35000,'Shop server health check');
     if(error)throw error;
     setDashboardSummary(data||null);
-    const trustedTime=Date.parse(data?.server_time);
-    if(Number.isFinite(trustedTime))setServerNow(trustedTime);
+    if(data?.server_time)syncServerClock(data.server_time);
     setIsOnline(typeof navigator==='undefined'?true:navigator.onLine);
     setOfflineMode(false);
     setSyncStatus(current=>current==='SERVER_UNAVAILABLE'?'CONNECTING':current);
