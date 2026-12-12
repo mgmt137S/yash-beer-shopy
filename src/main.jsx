@@ -43,7 +43,8 @@ function App(){
 async function getOrCreatePushSubscription(registration,publicKey){
  let subscription=await registration.pushManager.getSubscription();
  if(subscription&&!pushSubscriptionMatchesKey(subscription,publicKey)){
-  await subscription.unsubscribe().catch(()=>false);
+  const removed=await subscription.unsubscribe().catch(()=>false);
+  if(!removed&&await registration.pushManager.getSubscription())throw new Error('This phone could not replace its old notification key. Re-enable phone alerts in Chrome site settings, then try again.');
   subscription=null;
  }
  if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(publicKey)});
