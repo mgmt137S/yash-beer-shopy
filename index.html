@@ -14,22 +14,14 @@
     <meta name="description" content="YASH BEER SHOP management system" />
     <script>
       (function () {
-        if (typeof window === 'undefined') return;
-        var key = 'yash-beer-shop-cache-cleanup-v1';
+        if (typeof window === 'undefined' || !('caches' in window)) return;
+        var key = 'yash-beer-shop-cache-cleanup-v2';
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, '1');
-        var cleanup = Promise.all([
-          'serviceWorker' in navigator
-            ? navigator.serviceWorker.getRegistrations().then(function (items) { return Promise.all(items.map(function (item) { return item.unregister(); })); })
-            : Promise.resolve(),
-          'caches' in window
-            ? caches.keys().then(function (items) { return Promise.all(items.filter(function (name) { return name.indexOf('yash-beer-shop-') === 0; }).map(function (name) { return caches.delete(name); })); })
-            : Promise.resolve()
-        ]);
-        cleanup.then(function () {
-          if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-            window.location.reload();
-          }
+        caches.keys().then(function (items) {
+          return Promise.all(items.filter(function (name) {
+            return name.indexOf('yash-beer-shop-') === 0 && name !== 'yash-beer-shop-shell-v7';
+          }).map(function (name) { return caches.delete(name); }));
         }).catch(function () {});
       })();
     </script>
