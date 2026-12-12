@@ -24,6 +24,8 @@ self.addEventListener('push',event=>{
   image:payload.image||undefined,
   tag:payload.tag||('yash-beer-sale-'+Date.now()),
   renotify:false,
+  requireInteraction:true,
+  vibrate:[180,80,180],
   data:payload.data||{url:'/'}
  };
  event.waitUntil((async()=>{
