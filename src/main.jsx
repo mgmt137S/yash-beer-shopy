@@ -11,6 +11,7 @@ import { sortByGodownStock, getGodownLowStockCases, getCaseBreakdown } from './i
 import { formatIndiaDateTime, indiaTimestampFrom12Hour, isWithinSaleCancellationWindow } from './time-utils.js';
 import { isConfirmedBarcodeSale, resolveSaleProduct } from './sale-utils.js';
 import { decodeScannerPayload } from './scanner-utils.js';
+import { pushSubscriptionMatchesKey } from './push-utils.js';
 
 const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:createTimeoutFetch(30000)}}):null;
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -39,8 +40,6 @@ function App(){
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
  const urlBase64ToUint8Array=value=>{const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=window.atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)))};
-const bufferToBase64Url=value=>{const bytes=new Uint8Array(value);let binary='';for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return window.btoa(binary).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')};
-const pushSubscriptionMatchesKey=(subscription,publicKey)=>{const current=subscription?.options?.applicationServerKey;if(!current)return false;try{return bufferToBase64Url(current)===String(publicKey||'').replace(/=+$/,'')}catch{return false}};
 async function getOrCreatePushSubscription(registration,publicKey){
  let subscription=await registration.pushManager.getSubscription();
  if(subscription&&!pushSubscriptionMatchesKey(subscription,publicKey)){
