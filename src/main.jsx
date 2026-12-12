@@ -35,6 +35,13 @@ function App(){
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
  const urlBase64ToUint8Array=value=>{const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=window.atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)))};
+ async function savePhoneSubscription(subscription,userId){
+  const serialized=subscription?.toJSON?.();
+  if(!serialized?.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
+  const {error}=await supabase.rpc('register_shop_push_subscription',{p_endpoint:serialized.endpoint,p_p256dh:serialized.keys.p256dh,p_auth:serialized.keys.auth,p_device_label:String(navigator.userAgent||'Android device').slice(0,200)});
+  if(error)throw error;
+ }
+
  async function enablePhoneNotifications(){
   if(pushBusy)return;
   setPushBusy(true);
@@ -51,8 +58,7 @@ function App(){
    const subscription=await registration.pushManager.getSubscription()||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(vapidPublicKey)});
    const serialized=subscription.toJSON();
    if(!serialized.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
-   const {error:saveError}=await supabase.from('push_subscriptions').upsert({user_id:session.user.id,endpoint:serialized.endpoint,p256dh:serialized.keys.p256dh,auth:serialized.keys.auth,device_label:String(navigator.userAgent||'Android device').slice(0,200),updated_at:new Date().toISOString()},{onConflict:'endpoint'});
-   if(saveError)throw saveError;
+   await savePhoneSubscription(subscription,session.user.id);
    setPushStatus('enabled');say('Phone notifications enabled on this device. You will receive a message after each confirmed beer sale.');
   }catch(e){fail(e);say(e?.message||'Could not enable phone notifications.')}
   finally{setPushBusy(false)}
@@ -61,8 +67,15 @@ function App(){
   if(!saleId)return;
   try{
    const {data,error}=await supabase.auth.getSession();
-   if(error||!data?.session?.access_token)throw new Error('Your shop login expired before the phone alert could be sent.');
-   const response=await fetch('/api/notify-sale',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+data.session.access_token},body:JSON.stringify({sale_id:saleId})});
+   if(error)throw error;
+   let activeSession=data?.session;
+   if(!activeSession||!activeSession.access_token)throw new Error('Your shop login expired before the phone alert could be sent.');
+   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){
+    const refreshed=await supabase.auth.refreshSession();
+    if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be refreshed before sending the phone alert.');
+    activeSession=refreshed.data.session;
+   }
+   const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({sale_id:saleId})});
    const result=await response.json().catch(()=>({}));
    const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
    if(!response.ok||!result.sent){
@@ -230,12 +243,30 @@ function App(){
   else if(!offlineMode){profileLoadedRef.current=false;setProfile(null);setLoading(false)}
  },[session,refresh]);
  useEffect(()=>{
-  let active=true;
+  let active=true,syncing=false;
   if(!session){setPushStatus('off');return()=>{active=false}}
   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){setPushStatus('unsupported');return()=>{active=false}}
   if(Notification.permission==='denied'){setPushStatus('denied');return()=>{active=false}}
-  navigator.serviceWorker.getRegistration('/').then(registration=>registration?.pushManager.getSubscription()).then(subscription=>{if(active)setPushStatus(subscription?'enabled':'off')}).catch(()=>{if(active)setPushStatus('off')});
-  return()=>{active=false};
+  const syncRegisteredSubscription=async()=>{
+   if(!active||syncing||Notification.permission!=='granted')return;
+   syncing=true;
+   try{
+    const registration=await navigator.serviceWorker.getRegistration('/');
+    const existing=await registration?.pushManager.getSubscription();
+    if(!active)return;
+    if(!existing){setPushStatus('off');return}
+    await savePhoneSubscription(existing,session.user.id);
+    if(active)setPushStatus('enabled');
+   }catch(syncError){
+    console.warn('Existing phone push subscription could not be synchronized',syncError);
+    if(active)setPushStatus('off');
+   }finally{syncing=false}
+  };
+  syncRegisteredSubscription();
+  const onVisible=()=>{if(document.visibilityState==='visible')syncRegisteredSubscription()};
+  window.addEventListener('focus',onVisible);
+  document.addEventListener('visibilitychange',onVisible);
+  return()=>{active=false;window.removeEventListener('focus',onVisible);document.removeEventListener('visibilitychange',onVisible)};
  },[session?.user?.id]);
  useEffect(()=>{
   const handleOffline=()=>{setIsOnline(false);setSyncStatus('OFFLINE')};
