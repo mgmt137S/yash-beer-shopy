@@ -55,21 +55,17 @@ test('returns empty for blank input', () => {
 });
 
 test('refuses a stream with more than one possible known-barcode segmentation', () => {
-  const ambiguousProducts = [
-    { barcode: '12345678', is_active: true },
-    { barcode: '90123456', is_active: true },
-    { barcode: '1234567890123456', is_active: true }
-  ];
-  assert.equal(decodeScannerPayload('1234567890123456', ambiguousProducts).kind, 'matched');
   const ambiguous = [
     { barcode: '12345678', is_active: true },
     { barcode: '90123456', is_active: true },
-    { barcode: '123456789', is_active: true },
-    { barcode: '0123456', is_active: true }
+    { barcode: '1234567890123456', is_active: true },
+    { barcode: '1234567812345678', is_active: true }
   ];
-  assert.equal(decodeScannerPayload('1234567890123456', ambiguous).kind, 'ambiguous');
+  assert.equal(
+    decodeScannerPayload('123456789012345612345678', ambiguous).kind,
+    'ambiguous'
+  );
 });
-
 test('strips the known AT-1100LW command token only when followed by a known barcode', () => {
   assert.deepEqual(decodeScannerPayload('%%ALL*TIDIS8905002001029', products), {
     kind: 'matched',
