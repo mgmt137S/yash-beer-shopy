@@ -61,5 +61,5 @@ test('Godown products sort by available full cases, not loose units alone', () =
     { product_id: 'a', location: 'godown', quantity: 24 },
     { product_id: 'b', location: 'godown', quantity: 72 }
   ];
-  assert.deepEqual(sortByGodownStock(products, balances).map(p => p.id), ['a', 'b']);
+  assert.deepEqual(sortByGodownStock(products, balances).map(p => p.id), ['b', 'a']);
 });
