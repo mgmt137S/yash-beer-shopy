@@ -40,6 +40,38 @@ export function decodeScannerPayload(raw, products = [], prefix = '') {
     return { kind: 'matched', raw: original, barcodes: [payload] };
   }
 
+  // Some AT-1100LW firmware emits this exact command token before data.
+  // Strip it only when the remainder is a known catalogue barcode stream.
+  const scannerCommandPrefix = '%%ALL*TIDIS';
+  if (payload.startsWith(scannerCommandPrefix)) {
+    const remainder = payload.slice(scannerCommandPrefix.length);
+    if (knownSet.has(remainder)) return { kind: 'matched', raw: original, barcodes: [remainder] };
+    if (/^\d+$/.test(remainder)) {
+      const remainderLengths = [...new Set(known.map((barcode) => barcode.length))].sort((a, b) => b - a);
+      const memoized = new Map();
+      const splitRemainder = (offset) => {
+        if (offset === remainder.length) return [[]];
+        if (memoized.has(offset)) return memoized.get(offset);
+        const solutions = [];
+        for (const length of remainderLengths) {
+          const barcode = remainder.slice(offset, offset + length);
+          if (barcode.length !== length || !knownSet.has(barcode)) continue;
+          for (const rest of splitRemainder(offset + length)) {
+            solutions.push([barcode, ...rest]);
+            if (solutions.length > 1) break;
+          }
+          if (solutions.length > 1) break;
+        }
+        memoized.set(offset, solutions);
+        return solutions;
+      };
+      const solutions = splitRemainder(0);
+      if (solutions.length === 1) return { kind: 'matched', raw: original, barcodes: solutions[0] };
+      if (solutions.length > 1) return { kind: 'ambiguous', raw: original, code: remainder };
+    }
+    return { kind: 'status', raw: original, message: 'Scanner command token' };
+  }
+
   if (!/^\d+$/.test(payload)) {
     return { kind: 'status', raw: original, message: 'Non-product scanner control data' };
   }
