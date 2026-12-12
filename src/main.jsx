@@ -330,7 +330,7 @@ function App(){
     if(!Number.isSafeInteger(quantity)||quantity>bal(product.id,'godown'))throw Error('Not enough godown stock for '+(product?.name||'one selected product'));
     return {product_id:product.id,quantity};
    });
-   await invoke('transfer_many_to_fridge',{p_transfers:transfers,p_notes:'Bulk fridge transfer'});
+   await invoke('transfer_many_to_fridge',{p_idempotency_key:createScanId(),p_transfers:transfers,p_notes:'Bulk fridge transfer'});
    say('Bulk transfer completed · '+transfers.length+' product(s)');
    setBulkTransfer({});await refresh();
   }catch(e){fail(e)}finally{setBusy(false)}
