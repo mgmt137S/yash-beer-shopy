@@ -69,3 +69,13 @@ test('refuses a stream with more than one possible known-barcode segmentation', 
   ];
   assert.equal(decodeScannerPayload('1234567890123456', ambiguous).kind, 'ambiguous');
 });
+
+test('strips the known AT-1100LW command token only when followed by a known barcode', () => {
+  assert.deepEqual(decodeScannerPayload('%%ALL*TIDIS8905002001029', products), {
+    kind: 'matched',
+    raw: '%%ALL*TIDIS8905002001029',
+    barcodes: ['8905002001029']
+  });
+  assert.equal(decodeScannerPayload('%%ALL*TIDIS', products).kind, 'status');
+  assert.equal(decodeScannerPayload('%%ALL*TIDIS9999999999999', products).kind, 'status');
+});
