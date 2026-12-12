@@ -507,7 +507,7 @@ function App(){
   finally{offlineSyncInFlightRef.current=false}
  }
  useEffect(()=>{let active=true;if(session?.user?.id){offlineSales.list(session.user.id).then(rows=>{if(active)setPendingOfflineSales(rows)}).catch(error=>console.warn('Could not restore offline sales queue',error))}else setPendingOfflineSales([]);return()=>{active=false}},[session?.user?.id]);
- useEffect(()=>{if(!isOnline||!session?.user?.id||!setup?.data_epoch)return;syncPendingOfflineSales()},[isOnline,session?.user?.id,setup?.data_epoch]);
+ useEffect(()=>{if(!isOnline||!session?.user?.id||!setup?.data_epoch)return;syncPendingOfflineSales();if(pendingOfflineSales.length===0)return;const retry=setInterval(()=>syncPendingOfflineSales(),20000);return()=>clearInterval(retry)},[isOnline,session?.user?.id,setup?.data_epoch,pendingOfflineSales.length]);
  async function processScan(raw,diagnostic=true,manual=false){
   const decoded=decodeScannerPayload(raw,products,scanner?.prefix||'');
   if(decoded.kind==='empty')return;
