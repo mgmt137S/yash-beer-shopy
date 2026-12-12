@@ -402,6 +402,7 @@ function App(){
   document.addEventListener('visibilitychange',onVisibility);
   return()=>{active=false;document.removeEventListener('visibilitychange',onVisibility);release()};
  },[session?.user?.id,scanner?.enabled]);
+ useEffect(()=>()=>{if(inAppSaleTimerRef.current)clearTimeout(inAppSaleTimerRef.current)},[]);
  useEffect(()=>{
   const prune=()=>{
    setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',rows.filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL)));
@@ -413,7 +414,7 @@ function App(){
  },[]);
  useEffect(()=>{if(page!=='Admin Panel'||!admin)return;supabase.rpc('get_system_health').then(({data,error})=>{if(error)fail(error);else setHealth(data)})},[page,admin]);
  
- useEffect(()=>{if(page!=='Admin Panel'||!admin||!session)return;let active=true;setAnalyticsLoading(true);supabase.rpc('get_recent_analytics_snapshots',{p_days:30}).then(({data,error})=>{if(!active)return;if(error){fail(error);return;}setScheduledAnalytics(Array.isArray(data)?data:[])}).finally(()=>{if(active)setAnalyticsLoading(false)});return()=>{active=false}},[page,admin,session]);
+ useEffect(()=>{if(page!=='Admin Panel'||!admin||!session)return;let active=true;setAnalyticsLoading(true);supabase.rpc('get_recent_analytics_snapshots',{p_days:14}).then(({data,error})=>{if(!active)return;if(error){fail(error);return;}setScheduledAnalytics(Array.isArray(data)?data:[])}).finally(()=>{if(active)setAnalyticsLoading(false)});return()=>{active=false}},[page,admin,session]);
  useEffect(()=>{if(page!=='Reports'||!session||!reportDate)return;const [year,month,dayOfMonth]=reportDate.split('-').map(Number);const d=new Date(Date.UTC(year,month-1,dayOfMonth));const isoDate=value=>value.toISOString().slice(0,10);let start=reportDate,end=reportDate;if(reportMode==='week'){const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);start=isoDate(d);const z=new Date(d);z.setUTCDate(z.getUTCDate()+6);end=isoDate(z)}else if(reportMode==='month'){start=reportDate.slice(0,7)+'-01';const z=new Date(Date.UTC(year,month,0));end=isoDate(z)}else if(reportMode==='year'){start=reportDate.slice(0,4)+'-01-01';end=reportDate.slice(0,4)+'-12-31'}else if(reportMode==='custom'){start=customStart;end=customEnd}if(!start||!end||end<start)return;supabase.rpc('get_business_report',{p_start_date:start,p_end_date:end}).then(({data,error})=>{if(error)fail(error);else setReportData(data)});},[page,reportDate,reportMode,customStart,customEnd,session,reportRefreshToken]);
  const bal=(id,loc)=>balances.find(x=>x.product_id===id&&x.location===loc)?.quantity||0;
  const todaySales=sales.filter(s=>s.status==='completed'&&todayDate(s.created_at)===date),todayItems=items.filter(i=>todaySales.some(s=>s.id===i.sale_id));
