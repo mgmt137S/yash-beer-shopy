@@ -35,7 +35,7 @@ function App(){
  const say=(s)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
  const fail=e=>setError(e?.message||String(e));
  const urlBase64ToUint8Array=value=>{const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=window.atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)))};
- async function savePhoneSubscription(subscription,userId){
+ async function savePhoneSubscription(subscription){
   const serialized=subscription?.toJSON?.();
   if(!serialized?.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
   const {error}=await supabase.rpc('register_shop_push_subscription',{p_endpoint:serialized.endpoint,p_p256dh:serialized.keys.p256dh,p_auth:serialized.keys.auth,p_device_label:String(navigator.userAgent||'Android device').slice(0,200)});
@@ -58,7 +58,7 @@ function App(){
    const subscription=await registration.pushManager.getSubscription()||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(vapidPublicKey)});
    const serialized=subscription.toJSON();
    if(!serialized.endpoint||!serialized.keys?.p256dh||!serialized.keys?.auth)throw new Error('The browser did not return a complete push subscription.');
-   await savePhoneSubscription(subscription,session.user.id);
+   await savePhoneSubscription(subscription);
    setPushStatus('enabled');say('Phone notifications enabled on this device. You will receive a message after each confirmed beer sale.');
   }catch(e){fail(e);say(e?.message||'Could not enable phone notifications.')}
   finally{setPushBusy(false)}
@@ -255,7 +255,7 @@ function App(){
     const existing=await registration?.pushManager.getSubscription();
     if(!active)return;
     if(!existing){setPushStatus('off');return}
-    await savePhoneSubscription(existing,session.user.id);
+    await savePhoneSubscription(existing);
     if(active)setPushStatus('enabled');
    }catch(syncError){
     console.warn('Existing phone push subscription could not be synchronized',syncError);
