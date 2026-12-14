@@ -14,13 +14,13 @@ import { decodeScannerPayload } from './scanner-utils.js';
 import { pushSubscriptionMatchesKey } from './push-utils.js';
 
 const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true},global:{fetch:createTimeoutFetch(30000)}}):null;
-async function getFreshShopSession(label='Shop session'){
+async function getFreshShopSession(label='Shop session',forceRefresh=false,nowMs=Date.now()){
  const current=await withTimeout(supabase.auth.getSession(),12000,label+' check');
  if(current.error)throw current.error;
  let active=current.data.session;
  if(!active?.access_token)throw new Error('Your shop login is no longer active. Please sign in again.');
  const expiresAt=Number(active.expires_at||0)*1000;
- if(expiresAt&&expiresAt<=Date.now()+90000){
+ if(forceRefresh||(expiresAt&&expiresAt<=nowMs+90000)){
   const renewed=await withTimeout(supabase.auth.refreshSession(),15000,label+' renewal');
   if(renewed.error||!renewed.data.session?.access_token){
    const latest=await supabase.auth.getSession().catch(()=>null);
@@ -54,6 +54,7 @@ function App(){
  const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false);
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
+ function sessionClockNow(){const clock=serverClockRef.current;return clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()}
  useEffect(()=>{
   const pruneRecentActions=()=>{
    const now=Date.now();
@@ -130,7 +131,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
  async function sendSalePushNotification(saleId){
   if(!saleId)return;
   try{
-   const activeSession=await getFreshShopSession('Phone alert session');
+   const activeSession=await getFreshShopSession('Phone alert session',false,sessionClockNow());
    let response=null,result={},lastRequestError=null;
    for(let attempt=0;attempt<3;attempt++){
     try{
@@ -169,7 +170,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   if(pushBusy)return;
   setPushBusy(true);
   try{
-   const activeSession=await getFreshShopSession('Phone test session');
+   const activeSession=await getFreshShopSession('Phone test session',false,sessionClockNow());
    const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({test:true})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.sent)throw new Error(result.errors?.[0]?.message||result.message||result.error||'Push provider did not confirm delivery.');
@@ -214,6 +215,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(!profileLoadedRef.current)setLoading(true);
    setError('');
    try{
+    await getFreshShopSession('Dashboard session',false,sessionClockNow());
     if(typeof navigator!=='undefined'&&!navigator.onLine){
      if(await restoreOfflineSnapshot(session.user.id))return true;
      throw new Error('No internet connection and no saved shop data is available on this device yet.');
@@ -293,7 +295,9 @@ async function getOrCreatePushSubscription(registration,publicKey){
    try{
     const result=await withTimeout(supabase.auth.getSession(),25000,'Authentication check');
     if(result.error)throw result.error;
-    if(authEventSequence.current===eventVersion)setSession(result.data.session);
+    let nextSession=result.data.session;
+    if(nextSession?.expires_at&&nextSession.expires_at*1000<=sessionClockNow()+90000)nextSession=await getFreshShopSession('Login session',false,sessionClockNow());
+    if(authEventSequence.current===eventVersion)setSession(nextSession);
     setAuthError('');setOfflineMode(false);return true;
    }catch(e){
     if(typeof navigator!=='undefined'&&!navigator.onLine&&await restoreOfflineSnapshot()){setAuthError('');return false}
@@ -529,8 +533,8 @@ async function getOrCreatePushSubscription(registration,publicKey){
   try{
    const epoch=setup?.data_epoch;
    if(!epoch)throw new Error('Shop business period is not ready. Refresh the app and scan again.');
-   const activeSession=await getFreshShopSession('Scanner sale session');
-   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await withTimeout(supabase.auth.getSession(),12000,'Scanner session recovery');if(recovered.error||!recovered.data.session||recovered.data.session.access_token===activeSession.access_token)throw new Error('Your login is renewing or has expired. Wait a moment and scan again; no sale was recorded.');setSession(recovered.data.session);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
+   const activeSession=await getFreshShopSession('Scanner sale session',false,sessionClockNow());
+   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await getFreshShopSession('Scanner session recovery',true,sessionClockNow());if(recovered.access_token===activeSession.access_token)throw new Error('Your shop login could not be renewed. Please sign in again; no sale was recorded.');setSession(recovered);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
    if(!isConfirmedBarcodeSale(data))throw new Error('Server did not confirm the sale. No successful sale was recorded.');
    markOwnSale(data.sale_id);showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product,amount:Number(data.amount??data.total_amount??0),quantity:1,saleId:data.sale_id,transactionAt:data.recorded_at||data.scanned_at||scannedAt,message:'Sale recorded. Fridge stock, Latest Sales, Dashboard, profit and reports are updated.'});sendSalePushNotification(data.sale_id);
    say('Sale completed successfully');
