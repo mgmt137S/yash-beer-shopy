@@ -13,7 +13,7 @@ import { isConfirmedBarcodeSale, resolveSaleProduct } from './sale-utils.js';
 import { decodeScannerPayload } from './scanner-utils.js';
 import { pushSubscriptionMatchesKey } from './push-utils.js';
 
-const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{global:{fetch:createTimeoutFetch(30000)}}):null;
+const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true},global:{fetch:createTimeoutFetch(30000)}}):null;
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 const indiaDateTimeLocal=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute};
@@ -116,11 +116,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(error)throw error;
    let activeSession=data?.session;
    if(!activeSession||!activeSession.access_token)throw new Error('Your shop login expired before the phone alert could be sent.');
-   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){
-    const refreshed=await supabase.auth.refreshSession();
-    if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be refreshed before sending the phone alert.');
-    activeSession=refreshed.data.session;
-   }
+   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now())throw new Error('Your shop session is expiring. Wait a moment for automatic secure renewal, then retry the phone alert.');
    let response=null,result={},lastRequestError=null;
    for(let attempt=0;attempt<3;attempt++){
     try{
@@ -163,11 +159,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(error)throw error;
    let activeSession=data?.session;
    if(!activeSession?.access_token)throw new Error('Please sign in again before testing phone notifications.');
-   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){
-    const refreshed=await supabase.auth.refreshSession();
-    if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be refreshed before the test alert.');
-    activeSession=refreshed.data.session;
-   }
+   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now())throw new Error('Your shop session is expiring. Wait a moment for automatic secure renewal, then retry the test alert.');
    const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({test:true})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.sent)throw new Error(result.errors?.[0]?.message||result.message||result.error||'Push provider did not confirm delivery.');
@@ -405,7 +397,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    window.removeEventListener('online',onOnline);window.removeEventListener('focus',onFocus);
    if(currentChannel)supabase.removeChannel(currentChannel);
   };
- },[session,refresh,pushStatus]);
+ },[session,refresh]);
  useEffect(()=>{
   if(!session)return;
   const tick=()=>setServerNow(v=>v>0?v+1000:v);
@@ -431,7 +423,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   syncClock();
   const id=setInterval(tick,1000);
   const clockPoll=setInterval(syncClock,20000);
-  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},60000);
+  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},30000);
   const refreshIfActive=()=>{if(document.visibilityState==='visible'){syncClock();refresh()}};
   window.addEventListener('focus',refreshIfActive);
   document.addEventListener('visibilitychange',refreshIfActive);
@@ -485,7 +477,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
  const godownFiltered=sortByGodownStock(filtered,balances);
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
  async function login(e){e.preventDefault();setBusy(true);setError('');try{if(authMode==='signup'){const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session){say('Account created and signed in.')}else{setNotice('Account request accepted. Please check your email for verification before signing in.')}}else{const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;}}catch(e){fail(e)}finally{setBusy(false)}}
- async function logout(){await shopSnapshots.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut();setSession(null)}
+ async function logout(){await shopSnapshots.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut({scope:'local'});setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
  useEffect(()=>{const businessDate=dashboardSummary?.business_date;if(!businessDate)return;setReportDate(v=>v||businessDate);setCustomStart(v=>v||businessDate);setCustomEnd(v=>v||businessDate)},[dashboardSummary?.business_date]);
   const canCancelSale=s=>s.status!=='cancelled'&&isWithinSaleCancellationWindow(s.scanned_at||s.recorded_at||s.created_at,serverNow);
@@ -527,8 +519,8 @@ async function getOrCreatePushSubscription(registration,publicKey){
   try{
    const epoch=setup?.data_epoch;
    if(!epoch)throw new Error('Shop business period is not ready. Refresh the app and scan again.');
-   const authCheck=await withTimeout(supabase.auth.getSession(),12000,'Scanner login check');if(authCheck.error)throw authCheck.error;let activeSession=authCheck.data.session;if(!activeSession)throw new Error('Your shop session has expired. Please sign in again.');if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now()+90000){const refreshed=await withTimeout(supabase.auth.refreshSession(),15000,'Scanner session refresh');if(refreshed.error||!refreshed.data.session)throw new Error('Could not refresh your shop session. Check your connection, then sign in again if the problem continues.');activeSession=refreshed.data.session;setSession(activeSession)}
-   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const refreshed=await withTimeout(supabase.auth.refreshSession(),15000,'Scanner session recovery');if(refreshed.error||!refreshed.data.session)throw new Error('Your shop session could not be recovered. Please check the connection and sign in again.');setSession(refreshed.data.session);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
+   const authCheck=await withTimeout(supabase.auth.getSession(),12000,'Scanner login check');if(authCheck.error)throw authCheck.error;const activeSession=authCheck.data.session;if(!activeSession)throw new Error('Your shop session has expired. Please sign in again.');
+   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await withTimeout(supabase.auth.getSession(),12000,'Scanner session recovery');if(recovered.error||!recovered.data.session||recovered.data.session.access_token===activeSession.access_token)throw new Error('Your login is renewing or has expired. Wait a moment and scan again; no sale was recorded.');setSession(recovered.data.session);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
    if(!isConfirmedBarcodeSale(data))throw new Error('Server did not confirm the sale. No successful sale was recorded.');
    markOwnSale(data.sale_id);showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product,amount:Number(data.amount??data.total_amount??0),quantity:1,saleId:data.sale_id,transactionAt:data.recorded_at||data.scanned_at||scannedAt,message:'Sale recorded. Fridge stock, Latest Sales, Dashboard, profit and reports are updated.'});sendSalePushNotification(data.sale_id);
    say('Sale completed successfully');
@@ -684,7 +676,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const isTextEntry=element=>!!element&&element!==scannerCaptureRef.current&&!!element.matches?.('input,textarea,select,[contenteditable=true],[role=textbox]');
   const refocusAfterWake=()=>{if(document.visibilityState==='hidden')return;const active=document.activeElement;if(isTextEntry(active))return;window.setTimeout(()=>{const r=scannerRuntimeRef.current,current=document.activeElement;if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&r.page!=='Scanner Test'&&!isTextEntry(current))scannerCaptureRef.current?.focus({preventScroll:true})},180)};
   const focusWatchdog=()=>{const r=scannerRuntimeRef.current;if(document.visibilityState==='hidden'||!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.scanner.auto_focus||!r.session||r.page==='Scanner Test')return;const active=document.activeElement;if(!isTextEntry(active)&&active!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true})};
-  const focusWatchdogId=window.setInterval(focusWatchdog,1200);
+  const focusWatchdogId=window.setInterval(focusWatchdog,2000);
   const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
   const handler=e=>{const r=scannerRuntimeRef.current,c=r?.scanner;if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);if(!capture&&(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]')))return;if(e.ctrlKey||e.altKey||e.metaKey)return;if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}if(e.key.length===1){if(capture)e.preventDefault();scanBuffer.current+=e.key;clearTimeout(scanTimer.current);const configured=Number(c.completion_timeout_ms);const idleTimeout=Math.max(350,Math.min(2000,Number.isFinite(configured)&&configured>0?configured:350));scanTimer.current=setTimeout(flushBufferedScan,idleTimeout)}};
   window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',refocusAfterWake);
@@ -795,7 +787,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
  const productCard=(p,loc)=>{const q=bal(p.id,loc),c=cases(q,p.case_capacity),state=stockState(q,p[loc+'_low_stock'],p[loc+'_reorder_stock']),forecast=loc==='godown'?stockForecast.find(row=>row.product_id===p.id):null,cover=forecast?.days_to_stockout===null||forecast?.confidence==='insufficient'?'Not enough sales data':Number(forecast?.days_to_stockout)===0?'0 Days':Number.isFinite(Number(forecast?.days_to_stockout))?Math.floor(Number(forecast.days_to_stockout))===Math.ceil(Number(forecast.days_to_stockout))?Math.round(Number(forecast.days_to_stockout))+' Days':Math.floor(Number(forecast.days_to_stockout))+'–'+Math.ceil(Number(forecast.days_to_stockout))+' Days':'Not enough sales data',image=loc==='godown'?p.case_image_url:p.image_url;return <article className="product-card" key={p.id}><div className="product-art">{image?<img className="product-image" src={image} alt={p.name+(loc==='godown'?' case':'')}/>:loc==='godown'?null:<Package size={34}/>}</div><div className="product-title">{p.name}</div><div className="muted">{p.size_ml} ml · {p.case_capacity} units per case</div><div className="quantity"><b>{c.cases}</b> Cases · <b>{c.loose}</b> Loose</div><div className="muted">Total: <b>{q}</b> {p.unit_label||'bottles'}</div>{loc==='godown'&&<div className="muted stock-cover">Purchase value: <b>{money(q*Number(p.purchase_cost||0))}</b></div>}{loc==='godown'&&<div className="muted stock-cover">Estimated stock coverage: <b>{cover}</b>{forecast?.confidence==='provisional'&&<small className="block">Provisional · {forecast.valid_days} valid day(s)</small>}</div>}{loc==='fridge'&&<div className="muted stock-cover">Low-stock threshold: <b>{Number(p.fridge_low_stock||0)}</b> {p.unit_label||'bottles'}</div>}<div className={'status '+state.toLowerCase().replaceAll(' ','-')}>{state}</div></article>};
  if(!supabase)return <div className="setup-screen"><div className="login-card"><h1>YASH BEER SHOP</h1><p>Supabase configuration is not set yet.</p><p className="muted">Production connection settings are unavailable. Contact the administrator.</p></div></div>;
  if(!authReady)return <div className="loading" role="status"><LoaderCircle className="spin"/> Checking your secure login…</div>;
- if(authError)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Could not verify your login</h2><p>{authError}</p><button className="primary full" onClick={retryAuth}>Retry connection</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut().catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setAuthError('');setAuthReady(true)}}>Return to sign in</button></section></div>;
+ if(authError)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Could not verify your login</h2><p>{authError}</p><button className="primary full" onClick={retryAuth}>Retry connection</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut({scope:'local'}).catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setAuthError('');setAuthReady(true)}}>Return to sign in</button></section></div>;
  if(!session&&!offlineMode)return <div className="login-screen"><form className="login-card" onSubmit={login}><div className="brand-mark"><Beer/></div><p className="eyebrow">SHOP MANAGEMENT SYSTEM</p><h1>YASH BEER SHOP</h1><p className="muted">{authMode==='signup'?'Create an approved staff account':'Sign in to your business workspace'}</p>{notice&&<div className="alert success">{notice}</div>}{error&&<div className="alert error">{error}</div>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></label><button className="primary full" disabled={busy}>{busy?(authMode==='signup'?'Creating…':'Signing in…'):(authMode==='signup'?'Create approved account':'Sign in securely')}</button><button type="button" className="secondary full auth-switch" onClick={()=>setAuthMode(authMode==='signup'?'login':'signup')}>{authMode==='signup'?'Back to sign in':'First time? Create account'}</button><small>Only the two email addresses approved for YASH BEER SHOP can register. Choose your own password; no default password is created.</small></form></div>;
  if(loading)return <div className="loading" role="status"><LoaderCircle className="spin"/> Loading your shop securely…</div>;
  if(!profile)return <div className="loading"><section className="login-card startup-error" role="alert"><AlertTriangle size={28}/><h2>Your shop data could not be loaded</h2><p>{error||'The dashboard could not verify the required shop data.'}</p><button className="primary full" onClick={refresh}>Retry loading shop</button><button className="secondary full" onClick={retryAuth}>Re-check login session</button><button className="secondary full" onClick={async()=>{await supabase.auth.signOut().catch(()=>{});setSession(null);setProfile(null);profileLoadedRef.current=false;setError('');setAuthReady(true)}}>Sign out and sign in again</button></section></div>;
