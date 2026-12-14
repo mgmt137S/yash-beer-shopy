@@ -362,7 +362,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   window.addEventListener('offline',handleOffline);
   window.addEventListener('online',handleOnline);
   return()=>{window.removeEventListener('offline',handleOffline);window.removeEventListener('online',handleOnline)};
- },[session,refresh,retryAuth]);
+ },[session?.user?.id,refresh,retryAuth]);
  useEffect(()=>{
   if(!session)return;
   let active=true,currentChannel=null,retryTimer=null,retryAttempt=0,reconnecting=false;
@@ -707,8 +707,13 @@ async function getOrCreatePushSubscription(registration,publicKey){
    const r=scannerRuntimeRef.current,c=r?.scanner;
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
    const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
-   if(capture){
+   if(e.target===scannerCaptureRef.current){
     if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan()}
+    return;
+   }
+   if(capture){
+    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
+    if(e.key.length===1){e.preventDefault();appendScanCharacters(e.key)}
     return;
    }
    if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]'))return;
