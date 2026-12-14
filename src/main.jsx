@@ -14,6 +14,24 @@ import { decodeScannerPayload } from './scanner-utils.js';
 import { pushSubscriptionMatchesKey } from './push-utils.js';
 
 const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true},global:{fetch:createTimeoutFetch(30000)}}):null;
+async function getFreshShopSession(label='Shop session'){
+ const current=await withTimeout(supabase.auth.getSession(),12000,label+' check');
+ if(current.error)throw current.error;
+ let active=current.data.session;
+ if(!active?.access_token)throw new Error('Your shop login is no longer active. Please sign in again.');
+ const expiresAt=Number(active.expires_at||0)*1000;
+ if(expiresAt&&expiresAt<=Date.now()+90000){
+  const renewed=await withTimeout(supabase.auth.refreshSession(),15000,label+' renewal');
+  if(renewed.error||!renewed.data.session?.access_token){
+   const latest=await supabase.auth.getSession().catch(()=>null);
+   const recovered=latest?.data?.session;
+   if(recovered?.access_token&&recovered.access_token!==active.access_token&&(!recovered.expires_at||recovered.expires_at*1000>Date.now()+15000))return recovered;
+   throw renewed.error||new Error('Your shop login session could not be renewed. Please sign in again.');
+  }
+  active=renewed.data.session;
+ }
+ return active;
+}
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 const indiaDateTimeLocal=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute};
@@ -112,11 +130,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
  async function sendSalePushNotification(saleId){
   if(!saleId)return;
   try{
-   const {data,error}=await supabase.auth.getSession();
-   if(error)throw error;
-   let activeSession=data?.session;
-   if(!activeSession||!activeSession.access_token)throw new Error('Your shop login expired before the phone alert could be sent.');
-   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now())throw new Error('Your shop session is expiring. Wait a moment for automatic secure renewal, then retry the phone alert.');
+   const activeSession=await getFreshShopSession('Phone alert session');
    let response=null,result={},lastRequestError=null;
    for(let attempt=0;attempt<3;attempt++){
     try{
@@ -155,11 +169,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   if(pushBusy)return;
   setPushBusy(true);
   try{
-   const {data,error}=await supabase.auth.getSession();
-   if(error)throw error;
-   let activeSession=data?.session;
-   if(!activeSession?.access_token)throw new Error('Please sign in again before testing phone notifications.');
-   if(activeSession.expires_at&&activeSession.expires_at*1000<=Date.now())throw new Error('Your shop session is expiring. Wait a moment for automatic secure renewal, then retry the test alert.');
+   const activeSession=await getFreshShopSession('Phone test session');
    const response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({test:true})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.sent)throw new Error(result.errors?.[0]?.message||result.message||result.error||'Push provider did not confirm delivery.');
@@ -273,7 +283,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    }finally{setLoading(false);refreshInFlight.current=null;if(refreshQueuedRef.current){refreshQueuedRef.current=false;if(typeof navigator==='undefined'||navigator.onLine)Promise.resolve().then(()=>refresh())}}
   })();
   refreshInFlight.current=task;return task;
- },[session]);
+ },[session?.user?.id]);
  const retryAuth=useCallback(async()=>{
   if(!supabase){setAuthReady(true);return false}
   if(authCheckInFlight.current)return authCheckInFlight.current;
@@ -306,7 +316,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
  useEffect(()=>{
   if(session){profileLoadedRef.current=false;setProfile(null);setOfflineMode(false);refresh()}
   else if(!offlineMode){profileLoadedRef.current=false;setProfile(null);setLoading(false)}
- },[session,refresh]);
+ },[session?.user?.id,refresh]);
  useEffect(()=>{
   let active=true,syncing=false,lastSavedEndpoint='',lastSavedKey='',lastSavedAt=0;
   if(!session){setPushStatus('off');return()=>{active=false}}
@@ -397,7 +407,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    window.removeEventListener('online',onOnline);window.removeEventListener('focus',onFocus);
    if(currentChannel)supabase.removeChannel(currentChannel);
   };
- },[session,refresh]);
+ },[session?.user?.id,refresh]);
  useEffect(()=>{
   if(!session)return;
   const tick=()=>setServerNow(v=>v>0?v+1000:v);
@@ -428,7 +438,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   window.addEventListener('focus',refreshIfActive);
   document.addEventListener('visibilitychange',refreshIfActive);
   return()=>{clearInterval(id);clearInterval(clockPoll);clearInterval(dataRefresh);window.removeEventListener('focus',refreshIfActive);document.removeEventListener('visibilitychange',refreshIfActive)};
- },[session,refresh]);
+ },[session?.user?.id,refresh]);
  useEffect(()=>{
   if(!session||!scanner?.enabled||typeof navigator==='undefined'||!navigator.wakeLock)return;
   let active=true,screenLock=null,requesting=false;
@@ -519,7 +529,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   try{
    const epoch=setup?.data_epoch;
    if(!epoch)throw new Error('Shop business period is not ready. Refresh the app and scan again.');
-   const authCheck=await withTimeout(supabase.auth.getSession(),12000,'Scanner login check');if(authCheck.error)throw authCheck.error;const activeSession=authCheck.data.session;if(!activeSession)throw new Error('Your shop session has expired. Please sign in again.');
+   const activeSession=await getFreshShopSession('Scanner sale session');
    const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await withTimeout(supabase.auth.getSession(),12000,'Scanner session recovery');if(recovered.error||!recovered.data.session||recovered.data.session.access_token===activeSession.access_token)throw new Error('Your login is renewing or has expired. Wait a moment and scan again; no sale was recorded.');setSession(recovered.data.session);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
    if(!isConfirmedBarcodeSale(data))throw new Error('Server did not confirm the sale. No successful sale was recorded.');
    markOwnSale(data.sale_id);showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product,amount:Number(data.amount??data.total_amount??0),quantity:1,saleId:data.sale_id,transactionAt:data.recorded_at||data.scanned_at||scannedAt,message:'Sale recorded. Fridge stock, Latest Sales, Dashboard, profit and reports are updated.'});sendSalePushNotification(data.sale_id);
@@ -664,7 +674,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   scanSequenceRef.current=task.catch(error=>{console.warn('Queued scanner event failed',error)});
   return task;
  }
- scannerRuntimeRef.current={scanner,page,session,doScan};
+ scannerRuntimeRef.current={scanner,page,session,products,doScan};
  useEffect(()=>{
   if(!scanner?.enabled||scanner.input_mode!=='keyboard_wedge'||!scanner.auto_focus||!session||page==='Scanner Test')return;
   const target=scannerCaptureRef.current;if(!target)return;
@@ -677,10 +687,38 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const refocusAfterWake=()=>{if(document.visibilityState==='hidden')return;const active=document.activeElement;if(isTextEntry(active))return;window.setTimeout(()=>{const r=scannerRuntimeRef.current,current=document.activeElement;if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&r.page!=='Scanner Test'&&!isTextEntry(current))scannerCaptureRef.current?.focus({preventScroll:true})},180)};
   const focusWatchdog=()=>{const r=scannerRuntimeRef.current;if(document.visibilityState==='hidden'||!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.scanner.auto_focus||!r.session||r.page==='Scanner Test')return;const active=document.activeElement;if(!isTextEntry(active)&&active!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true})};
   const focusWatchdogId=window.setInterval(focusWatchdog,2000);
-  const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
-  const handler=e=>{const r=scannerRuntimeRef.current,c=r?.scanner;if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);if(!capture&&(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]')))return;if(e.ctrlKey||e.altKey||e.metaKey)return;if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}if(e.key.length===1){if(capture)e.preventDefault();scanBuffer.current+=e.key;clearTimeout(scanTimer.current);const configured=Number(c.completion_timeout_ms);const idleTimeout=Math.max(350,Math.min(2000,Number.isFinite(configured)&&configured>0?configured:350));scanTimer.current=setTimeout(flushBufferedScan,idleTimeout)}};
-  window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',refocusAfterWake);
-  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',refocusAfterWake);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current=''}
+  const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);if(scannerCaptureRef.current)scannerCaptureRef.current.value='';const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
+  const scheduleScanFlush=()=>{
+   clearTimeout(scanTimer.current);
+   const latest=scannerRuntimeRef.current,c=latest?.scanner;
+   const configured=Number(c?.completion_timeout_ms);
+   const idleTimeout=Math.max(150,Math.min(1500,Number.isFinite(configured)&&configured>0?configured:350));
+   const decoded=decodeScannerPayload(scanBuffer.current,latest?.products||[],c?.prefix||'');
+   const delay=decoded.kind==='matched'?Math.min(120,idleTimeout):idleTimeout;
+   scanTimer.current=setTimeout(flushBufferedScan,delay);
+  };
+  const appendScanCharacters=chunk=>{if(!chunk)return;scanBuffer.current+=chunk;scheduleScanFlush()};
+  const captureInput=e=>{
+   if(e.target!==scannerCaptureRef.current)return;
+   const chunk=e.target.value||'';
+   if(chunk){e.target.value='';appendScanCharacters(chunk)}
+  };
+  const handler=e=>{
+   const r=scannerRuntimeRef.current,c=r?.scanner;
+   if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
+   const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
+   if(capture){
+    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan()}
+    return;
+   }
+   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]'))return;
+   if(e.ctrlKey||e.altKey||e.metaKey)return;
+   if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
+   if(e.key.length===1)appendScanCharacters(e.key);
+  };
+  const clearPartialScan=()=>{if(document.visibilityState==='hidden'){clearTimeout(scanTimer.current);scanBuffer.current='';if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}else refocusAfterWake()};
+  window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('input',captureInput,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',clearPartialScan);
+  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('input',captureInput,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',clearPartialScan);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current='';if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}
  },[]);
  async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const casesCount=Number(stockForm.cases||0);if(!Number.isInteger(casesCount)||casesCount<=0)throw Error('Enter a whole number of cases above zero');const qty=casesCount*Number(p.case_capacity);if(!Number.isSafeInteger(qty)||qty<=0)throw Error('Invalid case quantity');const unitCost=Number(p.purchase_cost||0);if(!Number.isFinite(unitCost)||unitCost<0)throw Error('The saved product purchase cost is invalid');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:unitCost});setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',[{product_id:p.id,name:p.name,cases:casesCount,quantity:qty,at:Date.now()},...rows].filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL).slice(0,20)));say('Godown stock purchase recorded');setStockForm({product_id:'',cases:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function transfer(e){
