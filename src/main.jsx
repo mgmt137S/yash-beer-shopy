@@ -224,7 +224,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
      supabase.from('products').select('*').eq('is_active',true).order('brand').order('size_ml'),
      supabase.from('inventory_balances').select('*'),
      supabase.from('sales').select('*').order('recorded_at',{ascending:false,nullsFirst:false}).order('created_at',{ascending:false}).limit(150),
-     supabase.from('sale_items').select('*,products(id,name,image_url)'),
+     supabase.from('sale_items').select('id,sale_id,product_id,quantity,product:products!sale_items_product_id_fkey(id,name,image_url)'),
      supabase.from('expenses').select('*').order('expense_date',{ascending:false}).limit(500),
      supabase.from('system_setup').select('*').eq('id',true).maybeSingle(),
      supabase.from('profiles').select('*').eq('id',session.user.id).single(),
@@ -388,6 +388,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(!active||currentChannel)return;
    const channel=supabase.channel('shop-live')
     .on('postgres_changes',{event:'*',schema:'public',table:'sales'},payload=>{refresh();const sale=payload?.new;const isOwnSale=payload?.eventType==='INSERT'&&sale?.id&&ownSaleIdsRef.current.has(sale.id);if(payload?.eventType==='UPDATE'||(payload?.eventType==='INSERT'&&!isOwnSale))setReportRefreshToken(v=>v+1);if(payload?.eventType==='INSERT'&&sale?.status==='completed'&&!isOwnSale)window.setTimeout(()=>showInAppSaleFallback(sale),450)})
+    .on('postgres_changes',{event:'*',schema:'public',table:'sale_items'},()=>refresh())
     .on('postgres_changes',{event:'*',schema:'public',table:'inventory_balances'},()=>refresh())
     .on('postgres_changes',{event:'*',schema:'public',table:'expenses'},()=>refresh())
     .on('postgres_changes',{event:'*',schema:'public',table:'stock_movements'},()=>refresh())
