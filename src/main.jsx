@@ -780,7 +780,31 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const handler=e=>{
    const r=scannerRuntimeRef.current,c=r?.scanner;
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
-   if(isTextEntry(e.target)){noteTextEntryActivity(e.target);return}
+   if(isTextEntry(e.target)){
+    noteTextEntryActivity(e.target);
+    // If the scanner lost focus to a normal app field, recover the barcode
+    // from that field when its configured Enter/Tab suffix arrives.
+    if(r.page!=='Scanner Test'&&(e.key==='Enter'||e.key==='Tab')){
+     const target=e.target,inputValue=String(target.value||'');
+     const trailing=inputValue.match(/((?:%%ALL\\*TIDIS)?\\d{8,128})\\s*$/i);
+     if(trailing){
+      const decoded=decodeScannerPayload(trailing[1],r.products||[],r.scanner?.prefix||'');
+      if(decoded.kind==='matched'&&decoded.barcodes?.length){
+       e.preventDefault();
+       const keptValue=inputValue.slice(0,trailing.index);
+       const prototype=target instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+       const valueSetter=Object.getOwnPropertyDescriptor(prototype,'value')?.set;
+       if(valueSetter)valueSetter.call(target,keptValue);else target.value=keptValue;
+       target.dispatchEvent(new Event('input',{bubbles:true}));
+       scanBuffer.current='';
+       r.doScan(trailing[1],false).catch(error=>console.warn('Recovered scanner-field sale failed',error));
+       window.setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),100);
+       return;
+      }
+     }
+    }
+    return;
+   }
    const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
    if(e.target===scannerCaptureRef.current){
     if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
