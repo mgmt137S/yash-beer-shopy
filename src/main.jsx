@@ -701,7 +701,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    const delay=decoded.kind==='matched'?Math.min(120,idleTimeout):idleTimeout;
    scanTimer.current=setTimeout(flushBufferedScan,delay);
   };
-  const appendScanCharacters=chunk=>{if(!chunk)return;scanBuffer.current+=chunk;scheduleScanFlush()};
+  const appendScanCharacters=chunk=>{if(!chunk)return;const current=scannerRuntimeRef.current,decoded=decodeScannerPayload(scanBuffer.current,current?.products||[],current?.scanner?.prefix||'');if(decoded.kind==='matched'&&decoded.barcodes?.length===1)flushBufferedScan();scanBuffer.current+=chunk;scheduleScanFlush()};
   const captureInput=e=>{
    if(e.target!==scannerCaptureRef.current)return;
    const chunk=e.target.value||'';
@@ -712,7 +712,8 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
    const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
    if(e.target===scannerCaptureRef.current){
-    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan()}
+    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
+    if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();appendScanCharacters(e.key)}
     return;
    }
    if(capture){
