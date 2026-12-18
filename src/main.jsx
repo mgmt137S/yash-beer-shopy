@@ -786,7 +786,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
     // from that field when its configured Enter/Tab suffix arrives.
     if(r.page!=='Scanner Test'&&(e.key==='Enter'||e.key==='Tab')){
      const target=e.target,inputValue=String(target.value||'');
-     const trailing=inputValue.match(/((?:%%ALL\\*TIDIS)?\\d{8,128})\\s*$/i);
+     const trailing=inputValue.match(/((?:%%ALL\*TIDIS)?\d{8,128})\s*$/i);
      if(trailing){
       const decoded=decodeScannerPayload(trailing[1],r.products||[],r.scanner?.prefix||'');
       if(decoded.kind==='matched'&&decoded.barcodes?.length){
