@@ -18,3 +18,13 @@ test('latest sale resolves its exact product by id, including joined inactive pr
   assert.deepEqual(resolveSaleProduct({ product_id: 'beer-2', products: joined }, [active]), active);
   assert.equal(resolveSaleProduct({ product_id: 'beer-3', products: joined }, []), null);
 });
+
+test('latest sale can recover joined product image when product_id is absent', () => {
+  const joined = { id: 'beer-4', name: 'Carlsberg 650ml', image_url: 'https://example.invalid/carlsberg.png' };
+  assert.deepEqual(resolveSaleProduct({ products: [joined] }, []), joined);
+});
+
+test('latest sale can recover product details from a saved product snapshot', () => {
+  const snapshot = { id: 'beer-5', name: 'Budweiser 500ml', image_url: 'https://example.invalid/bud.png' };
+  assert.deepEqual(resolveSaleProduct({ product_snapshot: snapshot }, []), snapshot);
+});
