@@ -14,18 +14,22 @@ import { decodeScannerPayload } from './scanner-utils.js';
 import { pushSubscriptionMatchesKey } from './push-utils.js';
 
 const supabase=SUPABASE_URL&&SUPABASE_PUBLISHABLE_KEY?createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true},global:{fetch:createTimeoutFetch(30000)}}):null;
+let shopAuthRefreshInFlight=null;
 async function getFreshShopSession(label='Shop session',forceRefresh=false,nowMs=Date.now()){
  const current=await withTimeout(supabase.auth.getSession(),12000,label+' check');
  if(current.error)throw current.error;
  let active=current.data.session;
  if(!active?.access_token)throw new Error('Your shop login is no longer active. Please sign in again.');
  const expiresAt=Number(active.expires_at||0)*1000;
- if(forceRefresh||(expiresAt&&expiresAt<=nowMs+90000)){
-  const renewed=await withTimeout(supabase.auth.refreshSession(),15000,label+' renewal');
+ if(forceRefresh||(expiresAt&&expiresAt<=nowMs+5*60*1000)){
+  if(!shopAuthRefreshInFlight){
+   shopAuthRefreshInFlight=withTimeout(supabase.auth.refreshSession(),15000,label+' renewal').finally(()=>{shopAuthRefreshInFlight=null});
+  }
+  const renewed=await shopAuthRefreshInFlight;
   if(renewed.error||!renewed.data.session?.access_token){
    const latest=await supabase.auth.getSession().catch(()=>null);
    const recovered=latest?.data?.session;
-   if(recovered?.access_token&&recovered.access_token!==active.access_token&&(!recovered.expires_at||recovered.expires_at*1000>Date.now()+15000))return recovered;
+   if(recovered?.access_token&&(!recovered.expires_at||recovered.expires_at*1000>Date.now()+15000))return recovered;
    throw renewed.error||new Error('Your shop login session could not be renewed. Please sign in again.');
   }
   active=renewed.data.session;
@@ -51,7 +55,7 @@ function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
  const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportLoading,setReportLoading]=useState(false),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[transferNotes,setTransferNotes]=useState(''),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState('0'),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',unit:'unit',minutesAgo:'0'}),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[totalProfit,setTotalProfit]=useState(null),[grossProfitDisplay,setGrossProfitDisplay]=useState(null),[pendingOfflineSales,setPendingOfflineSales]=useState([]),[inAppSaleNotification,setInAppSaleNotification]=useState(null);
- const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false);
+ const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false),lastTextEntryActivityAtRef=useRef(0);
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
  function sessionClockNow(){const clock=serverClockRef.current;return clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()}
@@ -331,6 +335,31 @@ async function getOrCreatePushSubscription(registration,publicKey){
   else if(!offlineMode){profileLoadedRef.current=false;setProfile(null);setLoading(false)}
  },[session?.user?.id,refresh]);
  useEffect(()=>{
+  if(!session?.user?.id)return;
+  let active=true,checking=false;
+  const maintainShopSession=async()=>{
+   if(!active||checking||!navigator.onLine||document.visibilityState==='hidden')return;
+   checking=true;
+   try{
+    const fresh=await getFreshShopSession('Shop session keepalive',false,sessionClockNow());
+    if(active&&fresh?.access_token){
+     const current=await supabase.auth.getSession().catch(()=>null);
+     if(current?.data?.session?.access_token!==fresh.access_token)setSession(fresh);
+    }
+   }catch(sessionError){
+    console.warn('Shop session keepalive failed; the next scanner request will attempt recovery',sessionError);
+   }finally{checking=false}
+  };
+  maintainShopSession();
+  const timer=window.setInterval(maintainShopSession,120000);
+  const onVisible=()=>{if(document.visibilityState==='visible')maintainShopSession()};
+  window.addEventListener('focus',onVisible);
+  document.addEventListener('visibilitychange',onVisible);
+  window.addEventListener('online',onVisible);
+  return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',onVisible);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('online',onVisible)};
+ },[session?.user?.id]);
+
+ useEffect(()=>{
   let active=true,syncing=false,lastSavedEndpoint='',lastSavedKey='',lastSavedAt=0;
   if(!session){setPushStatus('off');return()=>{active=false}}
   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){setPushStatus('unsupported');return()=>{active=false}}
@@ -551,6 +580,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    // Keep the scanner queue moving; do not wait for the full dashboard refresh.
    refresh().catch(refreshError=>console.warn('Post-sale dashboard refresh is pending',refreshError));setReportRefreshToken(v=>v+1);
   }catch(e){
+   if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'sale_rpc_failed',p_barcode:code,p_product_id:product.id,p_details:{source:'sales_scanner',stage:'record_barcode_sale_at',status:Number(e?.status)||null,code:e?.code||null,message:String(e?.message||'Unknown scanner sale error').slice(0,180)}}).catch(logError=>console.warn('Scanner sale failure diagnostic could not be saved',logError));
    const networkFailure=!navigator.onLine||e?.status===0||/failed to fetch|network request|network error|timeout|connection lost|offline/i.test(String(e?.message||''));
    if(networkFailure&&session?.user?.id&&setup?.data_epoch){
     try{
@@ -696,11 +726,41 @@ async function getOrCreatePushSubscription(registration,publicKey){
   if(!active||active===document.body||active===document.documentElement)target.focus({preventScroll:true});
  },[scanner?.enabled,scanner?.input_mode,scanner?.auto_focus,session?.user?.id,page]);
  useEffect(()=>{
-  const focusCapture=e=>{const r=scannerRuntimeRef.current;if(!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.session||!r.scanner.auto_focus)return;if(e?.target?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]'))return;window.setTimeout(()=>{const active=document.activeElement;if(!active||active===document.body||active===document.documentElement||active===scannerCaptureRef.current||!active.matches?.('input,textarea,select,[contenteditable=true]'))scannerCaptureRef.current?.focus({preventScroll:true})},0)};
   const isTextEntry=element=>!!element&&element!==scannerCaptureRef.current&&!!element.matches?.('input,textarea,select,[contenteditable=true],[role=textbox]');
-  const refocusAfterWake=()=>{if(document.visibilityState==='hidden')return;const active=document.activeElement;if(isTextEntry(active))return;window.setTimeout(()=>{const r=scannerRuntimeRef.current,current=document.activeElement;if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&r.page!=='Scanner Test'&&!isTextEntry(current))scannerCaptureRef.current?.focus({preventScroll:true})},180)};
-  const focusWatchdog=()=>{const r=scannerRuntimeRef.current;if(document.visibilityState==='hidden'||!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.scanner.auto_focus||!r.session||r.page==='Scanner Test')return;const active=document.activeElement;if(!isTextEntry(active)&&active!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true})};
-  const focusWatchdogId=window.setInterval(focusWatchdog,2000);
+  const noteTextEntryActivity=element=>{if(isTextEntry(element))lastTextEntryActivityAtRef.current=Date.now()};
+  const focusCapture=e=>{
+   const r=scannerRuntimeRef.current;
+   if(!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.session||!r.scanner.auto_focus)return;
+   if(isTextEntry(e?.target)){noteTextEntryActivity(e.target);return}
+   window.setTimeout(()=>{const active=document.activeElement;if(!isTextEntry(active))scannerCaptureRef.current?.focus({preventScroll:true})},0);
+  };
+  const refocusAfterWake=()=>{
+   if(document.visibilityState==='hidden')return;
+   const active=document.activeElement;
+   if(isTextEntry(active)){
+    if(!lastTextEntryActivityAtRef.current)lastTextEntryActivityAtRef.current=Date.now();
+    if(Date.now()-lastTextEntryActivityAtRef.current<2500)return;
+   }
+   window.setTimeout(()=>{
+    const r=scannerRuntimeRef.current,current=document.activeElement;
+    if(document.visibilityState!=='hidden'&&r?.scanner?.enabled&&r.scanner.input_mode==='keyboard_wedge'&&r.scanner.auto_focus&&r.session&&r.page!=='Scanner Test'){
+     if(isTextEntry(current)&&Date.now()-lastTextEntryActivityAtRef.current>=2500)current.blur?.();
+     if(!isTextEntry(document.activeElement))scannerCaptureRef.current?.focus({preventScroll:true});
+    }
+   },180);
+  };
+  const focusWatchdog=()=>{
+   const r=scannerRuntimeRef.current;
+   if(document.visibilityState==='hidden'||!r?.scanner?.enabled||r.scanner.input_mode!=='keyboard_wedge'||!r.scanner.auto_focus||!r.session||r.page==='Scanner Test')return;
+   const active=document.activeElement;
+   if(isTextEntry(active)){
+    if(!lastTextEntryActivityAtRef.current)lastTextEntryActivityAtRef.current=Date.now();
+    if(Date.now()-lastTextEntryActivityAtRef.current<2500)return;
+    active.blur?.();
+   }
+   if(document.activeElement!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true});
+  };
+  const focusWatchdogId=window.setInterval(focusWatchdog,1000);
   const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);if(scannerCaptureRef.current)scannerCaptureRef.current.value='';const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
   const scheduleScanFlush=()=>{
    clearTimeout(scanTimer.current);
@@ -713,13 +773,14 @@ async function getOrCreatePushSubscription(registration,publicKey){
   };
   const appendScanCharacters=chunk=>{if(!chunk)return;const current=scannerRuntimeRef.current,decoded=decodeScannerPayload(scanBuffer.current,current?.products||[],current?.scanner?.prefix||'');if(decoded.kind==='matched'&&decoded.barcodes?.length===1)flushBufferedScan();scanBuffer.current+=chunk;scheduleScanFlush()};
   const captureInput=e=>{
-   if(e.target!==scannerCaptureRef.current)return;
+   if(e.target!==scannerCaptureRef.current){noteTextEntryActivity(e.target);return}
    const chunk=e.target.value||'';
    if(chunk){e.target.value='';appendScanCharacters(chunk)}
   };
   const handler=e=>{
    const r=scannerRuntimeRef.current,c=r?.scanner;
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
+   if(isTextEntry(e.target)){noteTextEntryActivity(e.target);return}
    const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
    if(e.target===scannerCaptureRef.current){
     if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
@@ -731,7 +792,6 @@ async function getOrCreatePushSubscription(registration,publicKey){
     if(e.key.length===1){e.preventDefault();appendScanCharacters(e.key)}
     return;
    }
-   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||e.target?.isContentEditable||e.target?.closest?.('form,select,[contenteditable=true],[role=textbox]'))return;
    if(e.ctrlKey||e.altKey||e.metaKey)return;
    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
    if(e.key.length===1)appendScanCharacters(e.key);
