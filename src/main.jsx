@@ -55,7 +55,7 @@ function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
  const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportLoading,setReportLoading]=useState(false),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[transferNotes,setTransferNotes]=useState(''),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState('0'),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',unit:'unit',minutesAgo:'0'}),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[totalProfit,setTotalProfit]=useState(null),[grossProfitDisplay,setGrossProfitDisplay]=useState(null),[pendingOfflineSales,setPendingOfflineSales]=useState([]),[inAppSaleNotification,setInAppSaleNotification]=useState(null);
- const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false),lastTextEntryActivityAtRef=useRef(0);
+ const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false),lastTextEntryActivityAtRef=useRef(0),fieldScanCaptureRef=useRef({text:'',startedAt:0,lastAt:0,target:null,originalValue:''});
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
  function sessionClockNow(){const clock=serverClockRef.current;return clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()}
@@ -781,27 +781,46 @@ async function getOrCreatePushSubscription(registration,publicKey){
    const r=scannerRuntimeRef.current,c=r?.scanner;
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
    if(isTextEntry(e.target)){
-    noteTextEntryActivity(e.target);
-    // If the scanner lost focus to a normal app field, recover the barcode
-    // from that field when its configured Enter/Tab suffix arrives.
-    if(r.page!=='Scanner Test'&&(e.key==='Enter'||e.key==='Tab')){
-     const target=e.target,inputValue=String(target.value||'');
-     const trailing=inputValue.match(/((?:%%ALL\*TIDIS)?\d{8,128})\s*$/i);
-     if(trailing){
-      const decoded=decodeScannerPayload(trailing[1],r.products||[],r.scanner?.prefix||'');
-      if(decoded.kind==='matched'&&decoded.barcodes?.length){
-       e.preventDefault();
-       const keptValue=inputValue.slice(0,trailing.index);
-       const prototype=target instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-       const valueSetter=Object.getOwnPropertyDescriptor(prototype,'value')?.set;
-       if(valueSetter)valueSetter.call(target,keptValue);else target.value=keptValue;
-       target.dispatchEvent(new Event('input',{bubbles:true}));
-       scanBuffer.current='';
-       r.doScan(trailing[1],false).catch(error=>console.warn('Recovered scanner-field sale failed',error));
-       window.setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),100);
-       return;
-      }
+    const target=e.target;
+    noteTextEntryActivity(target);
+    const fieldCapture=fieldScanCaptureRef.current,now=Date.now();
+    if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&r.page!=='Scanner Test'){
+     if(fieldCapture.target!==target||now-fieldCapture.lastAt>140){
+      fieldCapture.text='';
+      fieldCapture.startedAt=now;
+      fieldCapture.originalValue=target.isContentEditable?String(target.textContent||''):String(target.value||'').slice(0,Math.max(0,String(target.value||'').length));
+      fieldCapture.target=target;
      }
+     fieldCapture.text+=e.key;
+     fieldCapture.lastAt=now;
+     if(fieldCapture.text.length>128){fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.target=null}
+     return;
+    }
+    if((e.key==='Enter'||e.key==='Tab')&&fieldCapture.target===target&&fieldCapture.text){
+     const elapsed=now-fieldCapture.startedAt;
+     const decoded=decodeScannerPayload(fieldCapture.text,r.products||[],r.scanner?.prefix||'');
+     const likelyScanner=elapsed<=1800&&fieldCapture.text.length>=8&&fieldCapture.text.length<=128;
+     if(likelyScanner&&decoded.kind==='matched'&&decoded.barcodes?.length){
+      e.preventDefault();
+      const captured=fieldCapture.text,original=fieldCapture.originalValue;
+      fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.target=null;
+      try{
+       if(target.isContentEditable)target.textContent=original;
+       else{
+        const prototype=target instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:target instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+        const setter=Object.getOwnPropertyDescriptor(prototype,'value')?.set;
+        if(setter)setter.call(target,original);
+        else if('value' in target)target.value=original;
+       }
+       target.dispatchEvent(new Event('input',{bubbles:true}));
+      }catch(restoreError){console.warn('Could not restore scanner target field after capture',restoreError)}
+      scanBuffer.current='';
+      if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'scanner_field_capture',p_barcode:captured.slice(0,64),p_product_id:r.products.find(p=>p.barcode===decoded.barcodes[0])?.id||null,p_details:{source:'sales_scanner',elapsed_ms:elapsed,field:target.tagName||'editable'}}).catch(()=>{});
+      r.doScan(captured,false).catch(error=>console.warn('Recovered scanner-field sale failed',error));
+      window.setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),100);
+      return;
+     }
+     fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.target=null;
     }
     return;
    }
