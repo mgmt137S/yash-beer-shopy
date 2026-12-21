@@ -798,7 +798,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(r.page!=='Scanner Test'&&suffix&&fieldCapture.text){
     const elapsed=now-fieldCapture.startedAt;
     const decoded=decodeScannerPayload(fieldCapture.text,r.products||[],r.scanner?.prefix||'');
-    const unknownNumeric=decoded.kind==='unknown'&&/^\\d{8,64}$/.test(String(decoded.code||''));
+    const unknownNumeric=decoded.kind==='unknown'&&/^\d{8,64}$/.test(String(decoded.code||''));
     const likelyScanner=elapsed<=8000&&fieldCapture.text.length>=8&&fieldCapture.text.length<=128&&(decoded.kind==='matched'||unknownNumeric);
     if(likelyScanner){
      e.preventDefault();
@@ -827,6 +827,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
     fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.targets=[];
    }
    if(r.page!=='Scanner Test'&&printable&&(isTextEntry(e.target)||fieldCapture.text)){
+    if(!fieldCapture.text&&isTextEntry(e.target)&&scanBuffer.current){fieldCapture.text=scanBuffer.current;fieldCapture.startedAt=scanBufferStartedAtRef.current||now;fieldCapture.lastAt=now-1;fieldCapture.targets=[];scanBuffer.current='';scanBufferStartedAtRef.current=0;clearTimeout(scanTimer.current)}
     const target=e.target;
     if(isTextEntry(target)){
      noteTextEntryActivity(target);
