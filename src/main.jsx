@@ -55,7 +55,7 @@ function App(){
  const [authMode,setAuthMode]=useState('login');
  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[page,setPage]=useState('Dashboard'),[products,setProducts]=useState([]),[balances,setBalances]=useState([]),[sales,setSales]=useState([]),[items,setItems]=useState([]),[expenses,setExpenses]=useState([]),[scanner,setScanner]=useState(null),[setup,setSetup]=useState(null),[loading,setLoading]=useState(true),[authReady,setAuthReady]=useState(false),[authError,setAuthError]=useState(''),[syncStatus,setSyncStatus]=useState('CONNECTING'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[search,setSearch]=useState(''),[mobileOpen,setMobileOpen]=useState(false);
  const [scanText,setScanText]=useState(''),[scanResult,setScanResult]=useState(null),[scanBusy,setScanBusy]=useState(false),[salePopup,setSalePopup]=useState(null),[reportDate,setReportDate]=useState(''),[reportMode,setReportMode]=useState('day'),[reportData,setReportData]=useState(null),[reportLoading,setReportLoading]=useState(false),[reportRefreshToken,setReportRefreshToken]=useState(0),[customStart,setCustomStart]=useState(''),[customEnd,setCustomEnd]=useState(''),[expenseForm,setExpenseForm]=useState({amount:'',category:'electricity',description:''}),[stockForm,setStockForm]=useState({product_id:'',cases:''}),[bulkTransfer,setBulkTransfer]=useState({}),[transferNotes,setTransferNotes]=useState(''),[opening,setOpening]=useState({}),[productEdit,setProductEdit]=useState(emptyBeerForm()),[beerImageFile,setBeerImageFile]=useState(null),[caseImageFile,setCaseImageFile]=useState(null),[adminProducts,setAdminProducts]=useState([]),[offlineMode,setOfflineMode]=useState(false),[isOnline,setIsOnline]=useState(typeof navigator==='undefined'?true:navigator.onLine),[health,setHealth]=useState(null),[fridgeSummary,setFridgeSummary]=useState(null),[dashboardSummary,setDashboardSummary]=useState(null),[serverNow,setServerNow]=useState(0),[fridgeOpening,setFridgeOpening]=useState({}),[fridgeComplimentary,setFridgeComplimentary]=useState('0'),[profitInput,setProfitInput]=useState(''),[profitPercentInput,setProfitPercentInput]=useState('0'),[manualSale,setManualSale]=useState({product_id:'',quantity:'1',unit:'unit',minutesAgo:'0'}),[complimentaryForm,setComplimentaryForm]=useState({product_id:'',quantity:'1'}),[scheduledAnalytics,setScheduledAnalytics]=useState([]),[analyticsLoading,setAnalyticsLoading]=useState(false),[pushStatus,setPushStatus]=useState('off'),[pushBusy,setPushBusy]=useState(false),[manageBeersOpen,setManageBeersOpen]=useState(false),[recentGodownAdds,setRecentGodownAdds]=useState(()=>readRecentActions('yash-beer-shop:recent-godown-adds')),[recentTransfers,setRecentTransfers]=useState(()=>readRecentActions('yash-beer-shop:recent-fridge-transfers')),[stockForecast,setStockForecast]=useState([]),[totalProfit,setTotalProfit]=useState(null),[grossProfitDisplay,setGrossProfitDisplay]=useState(null),[pendingOfflineSales,setPendingOfflineSales]=useState([]),[inAppSaleNotification,setInAppSaleNotification]=useState(null);
- const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false),lastTextEntryActivityAtRef=useRef(0),fieldScanCaptureRef=useRef({text:'',startedAt:0,lastAt:0,target:null,originalValue:''});
+ const scanRef=useRef(null),scannerCaptureRef=useRef(null),scanBuffer=useRef(''),scanBufferStartedAtRef=useRef(0),scanTimer=useRef(null),salePopupTimer=useRef(null),salePopupExitTimer=useRef(null),scanProcessingRef=useRef(false),lastScanRef=useRef({code:'',at:0}),scanSequenceRef=useRef(Promise.resolve()),scannerRuntimeRef=useRef(null),serverClockRef=useRef({serverMs:0,clientMs:0}),lastProcessedScanAtRef=useRef(0),manualSaleInFlightRef=useRef(false),profileLoadedRef=useRef(false),refreshInFlight=useRef(null),refreshQueuedRef=useRef(false),optionalInFlight=useRef(false),authCheckInFlight=useRef(null),authEventSequence=useRef(0),complimentarySubmitRef=useRef(false),ownSaleIdsRef=useRef(new Set()),inAppSaleTimerRef=useRef(null),offlineSyncInFlightRef=useRef(false),lastTextEntryActivityAtRef=useRef(0),fieldScanCaptureRef=useRef({text:'',startedAt:0,lastAt:0,targets:[]});
  const admin=profile?.role==='super_admin';
  function syncServerClock(value){const serverMs=Date.parse(value);if(Number.isFinite(serverMs)){serverClockRef.current={serverMs,clientMs:Date.now()};setServerNow(serverMs)}}
  function sessionClockNow(){const clock=serverClockRef.current;return clock.serverMs>0?clock.serverMs+(Date.now()-clock.clientMs):Date.now()}
@@ -529,6 +529,13 @@ async function getOrCreatePushSubscription(registration,publicKey){
  const filtered=products.filter(p=>(p.name+' '+p.barcode).toLowerCase().includes(search.toLowerCase()));
  const godownFiltered=sortByGodownStock(filtered,balances);
  const invoke=async(name,args)=>{const {data,error}=await supabase.rpc(name,args);if(error)throw error;return data};
+ function logScannerCapture(raw,source,elapsedMs=0){
+  if(!navigator.onLine)return;
+  const latest=scannerRuntimeRef.current,decoded=decodeScannerPayload(raw,latest?.products||[],latest?.scanner?.prefix||'');
+  const code=decoded.kind==='matched'?decoded.barcodes?.[0]:decoded.code;
+  const product=latest?.products?.find(item=>item.barcode===code);
+  invoke('log_scanner_diagnostic',{p_event_type:'scanner_input_captured',p_barcode:String(raw||'').slice(0,64),p_product_id:product?.id||null,p_details:{source,elapsed_ms:Math.max(0,Math.round(Number(elapsedMs)||0)),payload_length:String(raw||'').length,page:latest?.page||'unknown',decode_kind:decoded.kind}}).catch(error=>console.warn('Scanner capture diagnostic failed',error));
+ }
  async function login(e){e.preventDefault();setBusy(true);setError('');try{if(authMode==='signup'){const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session){say('Account created and signed in.')}else{setNotice('Account request accepted. Please check your email for verification before signing in.')}}else{const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;}}catch(e){fail(e)}finally{setBusy(false)}}
  async function logout(){await shopSnapshots.saveSnapshot(null).catch(()=>{});setOfflineMode(false);await supabase.auth.signOut({scope:'local'});setSession(null)}
  function todayDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(v))}
@@ -573,7 +580,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    const epoch=setup?.data_epoch;
    if(!epoch)throw new Error('Shop business period is not ready. Refresh the app and scan again.');
    const activeSession=await getFreshShopSession('Scanner sale session',false,sessionClockNow());
-   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs);const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await getFreshShopSession('Scanner session recovery',true,sessionClockNow());if(recovered.access_token===activeSession.access_token)throw new Error('Your shop login could not be renewed. Please sign in again; no sale was recorded.');setSession(recovered);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
+   const saleArgs={p_barcode:code,p_idempotency_key:key,p_scanned_at:scannedAt,p_data_epoch:epoch};let saleResponse=await withTimeout(supabase.rpc('record_barcode_sale_at',saleArgs),18000,'Scanner sale request');const authFailure=error=>error&&(error.status===401||error.code==='PGRST301'||/jwt expired|invalid jwt|token.*expired/i.test(error.message||''));if(saleResponse.error&&authFailure(saleResponse.error)){const recovered=await getFreshShopSession('Scanner session recovery',true,sessionClockNow());if(recovered.access_token===activeSession.access_token)throw new Error('Your shop login could not be renewed. Please sign in again; no sale was recorded.');setSession(recovered);saleResponse=await supabase.rpc('record_barcode_sale_at',saleArgs)}const {data,error}=saleResponse;if(error)throw error;
    if(!isConfirmedBarcodeSale(data))throw new Error('Server did not confirm the sale. No successful sale was recorded.');
    markOwnSale(data.sale_id);showScanPopup({kind:'success',ok:true,heading:'Sale Completed Successfully',product,amount:Number(data.amount??data.total_amount??0),quantity:1,saleId:data.sale_id,transactionAt:data.recorded_at||data.scanned_at||scannedAt,message:'Sale recorded. Fridge stock, Latest Sales, Dashboard, profit and reports are updated.'});sendSalePushNotification(data.sale_id);
    say('Sale completed successfully');
@@ -761,7 +768,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(document.activeElement!==scannerCaptureRef.current)scannerCaptureRef.current?.focus({preventScroll:true});
   };
   const focusWatchdogId=window.setInterval(focusWatchdog,1000);
-  const flushBufferedScan=()=>{const value=scanBuffer.current;scanBuffer.current='';clearTimeout(scanTimer.current);if(scannerCaptureRef.current)scannerCaptureRef.current.value='';const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session)latest.doScan(value,latest.page==='Scanner Test')};
+  const flushBufferedScan=()=>{const value=scanBuffer.current,started=scanBufferStartedAtRef.current;scanBuffer.current='';scanBufferStartedAtRef.current=0;clearTimeout(scanTimer.current);if(scannerCaptureRef.current)scannerCaptureRef.current.value='';const latest=scannerRuntimeRef.current;if(value&&latest?.scanner?.enabled&&latest.session){logScannerCapture(value,'keyboard_wedge_buffer',started?Date.now()-started:0);latest.doScan(value,latest.page==='Scanner Test').catch(error=>console.warn('Scanner buffer processing failed',error))}};
   const scheduleScanFlush=()=>{
    clearTimeout(scanTimer.current);
    const latest=scannerRuntimeRef.current,c=latest?.scanner;
@@ -771,7 +778,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
    const delay=decoded.kind==='matched'?Math.min(120,idleTimeout):idleTimeout;
    scanTimer.current=setTimeout(flushBufferedScan,delay);
   };
-  const appendScanCharacters=chunk=>{if(!chunk)return;const current=scannerRuntimeRef.current,decoded=decodeScannerPayload(scanBuffer.current,current?.products||[],current?.scanner?.prefix||'');if(decoded.kind==='matched'&&decoded.barcodes?.length===1)flushBufferedScan();scanBuffer.current+=chunk;scheduleScanFlush()};
+  const appendScanCharacters=chunk=>{if(!chunk)return;const current=scannerRuntimeRef.current,decoded=decodeScannerPayload(scanBuffer.current,current?.products||[],current?.scanner?.prefix||'');if(decoded.kind==='matched'&&decoded.barcodes?.length===1)flushBufferedScan();if(!scanBuffer.current)scanBufferStartedAtRef.current=Date.now();scanBuffer.current+=chunk;scheduleScanFlush()};
   const captureInput=e=>{
    if(e.target!==scannerCaptureRef.current){noteTextEntryActivity(e.target);return}
    const chunk=e.target.value||'';
@@ -780,50 +787,67 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const handler=e=>{
    const r=scannerRuntimeRef.current,c=r?.scanner;
    if(!c?.enabled||c.input_mode!=='keyboard_wedge'||!r.session||document.visibilityState==='hidden')return;
-   if(isTextEntry(e.target)){
-    const target=e.target;
-    noteTextEntryActivity(target);
-    const fieldCapture=fieldScanCaptureRef.current,now=Date.now();
-    if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&r.page!=='Scanner Test'){
-     if(fieldCapture.target!==target||now-fieldCapture.lastAt>140){
-      fieldCapture.text='';
-      fieldCapture.startedAt=now;
-      fieldCapture.originalValue=target.isContentEditable?String(target.textContent||''):String(target.value||'').slice(0,Math.max(0,String(target.value||'').length));
-      fieldCapture.target=target;
-     }
-     fieldCapture.text+=e.key;
-     fieldCapture.lastAt=now;
-     if(fieldCapture.text.length>128){fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.target=null}
-     return;
-    }
-    if((e.key==='Enter'||e.key==='Tab')&&fieldCapture.target===target&&fieldCapture.text){
-     const elapsed=now-fieldCapture.startedAt;
-     const decoded=decodeScannerPayload(fieldCapture.text,r.products||[],r.scanner?.prefix||'');
-     const likelyScanner=elapsed<=1800&&fieldCapture.text.length>=8&&fieldCapture.text.length<=128;
-     if(likelyScanner&&decoded.kind==='matched'&&decoded.barcodes?.length){
-      e.preventDefault();
-      const captured=fieldCapture.text,original=fieldCapture.originalValue;
-      fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.target=null;
+   const fieldCapture=fieldScanCaptureRef.current,now=Date.now();
+   const printable=e.key?.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
+   const suffix=e.key==='Enter'||e.key==='Tab';
+   if(e.target===scannerCaptureRef.current){
+    if(suffix){if(scanBuffer.current){e.preventDefault();flushBufferedScan()}return}
+    if(printable){e.preventDefault();appendScanCharacters(e.key)}
+    return;
+   }
+   if(r.page!=='Scanner Test'&&suffix&&fieldCapture.text){
+    const elapsed=now-fieldCapture.startedAt;
+    const decoded=decodeScannerPayload(fieldCapture.text,r.products||[],r.scanner?.prefix||'');
+    const unknownNumeric=decoded.kind==='unknown'&&/^\\d{8,64}$/.test(String(decoded.code||''));
+    const likelyScanner=elapsed<=8000&&fieldCapture.text.length>=8&&fieldCapture.text.length<=128&&(decoded.kind==='matched'||unknownNumeric);
+    if(likelyScanner){
+     e.preventDefault();
+     const captured=fieldCapture.text,snapshots=fieldCapture.targets.slice();
+     fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.targets=[];
+     for(const snapshot of snapshots){
       try{
-       if(target.isContentEditable)target.textContent=original;
+       const target=snapshot.target;
+       if(!target?.isConnected)continue;
+       if(target.isContentEditable)target.textContent=snapshot.value;
        else{
         const prototype=target instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:target instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
         const setter=Object.getOwnPropertyDescriptor(prototype,'value')?.set;
-        if(setter)setter.call(target,original);
-        else if('value' in target)target.value=original;
+        if(setter)setter.call(target,snapshot.value);
+        else if('value' in target)target.value=snapshot.value;
        }
        target.dispatchEvent(new Event('input',{bubbles:true}));
       }catch(restoreError){console.warn('Could not restore scanner target field after capture',restoreError)}
-      scanBuffer.current='';
-      if(navigator.onLine)invoke('log_scanner_diagnostic',{p_event_type:'scanner_field_capture',p_barcode:captured.slice(0,64),p_product_id:r.products.find(p=>p.barcode===decoded.barcodes[0])?.id||null,p_details:{source:'sales_scanner',elapsed_ms:elapsed,field:target.tagName||'editable'}}).catch(()=>{});
-      r.doScan(captured,false).catch(error=>console.warn('Recovered scanner-field sale failed',error));
-      window.setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),100);
-      return;
      }
-     fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.target=null;
+     scanBuffer.current='';scanBufferStartedAtRef.current=0;
+     logScannerCapture(captured,'focused_field',elapsed);
+     r.doScan(captured,false).catch(error=>console.warn('Recovered scanner-field sale failed',error));
+     window.setTimeout(()=>scannerCaptureRef.current?.focus({preventScroll:true}),100);
+     return;
     }
+    fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.targets=[];
+   }
+   if(r.page!=='Scanner Test'&&printable&&(isTextEntry(e.target)||fieldCapture.text)){
+    const target=e.target;
+    if(isTextEntry(target)){
+     noteTextEntryActivity(target);
+     if(!fieldCapture.targets.some(snapshot=>snapshot.target===target)){
+      const value=target.isContentEditable?String(target.textContent||''):String(target.value||'');
+      fieldCapture.targets.push({target,value});
+     }
+    }
+    if(!fieldCapture.text||now-fieldCapture.lastAt>1000||now-fieldCapture.startedAt>8000){
+     fieldCapture.text='';fieldCapture.startedAt=now;fieldCapture.lastAt=0;fieldCapture.targets=[];
+     if(isTextEntry(target)){
+      const value=target.isContentEditable?String(target.textContent||''):String(target.value||'');
+      fieldCapture.targets.push({target,value});
+     }
+    }
+    fieldCapture.text+=e.key;
+    fieldCapture.lastAt=now;
+    if(fieldCapture.text.length>128){fieldCapture.text='';fieldCapture.startedAt=0;fieldCapture.lastAt=0;fieldCapture.targets=[]}
     return;
    }
+   if(isTextEntry(e.target)){noteTextEntryActivity(e.target);return}
    const capture=e.target===scannerCaptureRef.current||(r.page==='Scanner Test'&&e.target===scanRef.current);
    if(e.target===scannerCaptureRef.current){
     if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
@@ -839,9 +863,9 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if((e.key==='Enter'||e.key==='Tab')&&scanBuffer.current){e.preventDefault();flushBufferedScan();return}
    if(e.key.length===1)appendScanCharacters(e.key);
   };
-  const clearPartialScan=()=>{if(document.visibilityState==='hidden'){clearTimeout(scanTimer.current);scanBuffer.current='';if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}else refocusAfterWake()};
+  const clearPartialScan=()=>{if(document.visibilityState==='hidden'){clearTimeout(scanTimer.current);scanBuffer.current='';scanBufferStartedAtRef.current=0;fieldScanCaptureRef.current={text:'',startedAt:0,lastAt:0,targets:[]};if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}else refocusAfterWake()};
   window.addEventListener('pointerdown',focusCapture,true);window.addEventListener('keydown',handler,true);window.addEventListener('input',captureInput,true);window.addEventListener('focus',refocusAfterWake);window.addEventListener('focusin',refocusAfterWake,true);window.addEventListener('pageshow',refocusAfterWake);window.addEventListener('online',refocusAfterWake);document.addEventListener('visibilitychange',clearPartialScan);
-  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('input',captureInput,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',clearPartialScan);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current='';if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}
+  return()=>{window.removeEventListener('pointerdown',focusCapture,true);window.removeEventListener('keydown',handler,true);window.removeEventListener('input',captureInput,true);window.removeEventListener('focus',refocusAfterWake);window.removeEventListener('focusin',refocusAfterWake,true);window.removeEventListener('pageshow',refocusAfterWake);window.removeEventListener('online',refocusAfterWake);document.removeEventListener('visibilitychange',clearPartialScan);clearInterval(focusWatchdogId);clearTimeout(scanTimer.current);scanBuffer.current='';scanBufferStartedAtRef.current=0;fieldScanCaptureRef.current={text:'',startedAt:0,lastAt:0,targets:[]};if(scannerCaptureRef.current)scannerCaptureRef.current.value=''}
  },[]);
  async function addStock(e){e.preventDefault();setBusy(true);try{const p=products.find(x=>x.id===stockForm.product_id);if(!p)throw Error('Choose a product');const casesCount=Number(stockForm.cases||0);if(!Number.isInteger(casesCount)||casesCount<=0)throw Error('Enter a whole number of cases above zero');const qty=casesCount*Number(p.case_capacity);if(!Number.isSafeInteger(qty)||qty<=0)throw Error('Invalid case quantity');const unitCost=Number(p.purchase_cost||0);if(!Number.isFinite(unitCost)||unitCost<0)throw Error('The saved product purchase cost is invalid');await invoke('add_godown_stock',{p_product_id:p.id,p_quantity:qty,p_unit_cost:unitCost});setRecentGodownAdds(rows=>writeRecentActions('yash-beer-shop:recent-godown-adds',[{product_id:p.id,name:p.name,cases:casesCount,quantity:qty,at:Date.now()},...rows].filter(row=>Date.now()-Number(row.at)<RECENT_ACTION_TTL).slice(0,20)));say('Godown stock purchase recorded');setStockForm({product_id:'',cases:''});await refresh()}catch(e){fail(e)}finally{setBusy(false)}}
  async function transfer(e){
