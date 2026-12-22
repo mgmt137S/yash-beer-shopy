@@ -132,3 +132,10 @@
 .form-grid label.reminder-toggle input[type="checkbox"]{width:18px;height:18px;flex:0 0 auto;margin:0;accent-color:#08764e}
 
 .hourly-sales-chart{display:grid;grid-template-columns:repeat(24,minmax(44px,1fr));gap:7px;overflow-x:auto;align-items:end;padding:16px 2px 4px;scrollbar-width:thin}.hourly-sales-column{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:44px;text-align:center;font-size:9px;color:#66756a}.hourly-sales-bar-area{height:128px;width:100%;display:flex;align-items:flex-end;justify-content:center;background:linear-gradient(to top,#f2f6f1,#fff);border-radius:8px 8px 4px 4px;overflow:hidden}.hourly-sales-bar-area i{display:block;width:72%;min-height:0;background:linear-gradient(180deg,#20ad76,#0b7851);border-radius:7px 7px 0 0;transition:height .2s ease}.hourly-sales-column span{white-space:nowrap;font-size:8px}.hourly-sales-column b{font-size:9px;color:#283a30;white-space:nowrap}@media(max-width:720px){.hourly-sales-chart{grid-template-columns:repeat(24,minmax(40px,1fr));gap:5px}.hourly-sales-bar-area{height:108px}}
+
+/* Dashboard financial privacy: amounts stay concealed until intentionally revealed. */
+.privacy-amount{display:flex;align-items:center;gap:10px;width:max-content;max-width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:left;line-height:1.25;cursor:pointer}
+.privacy-amount>svg{width:16px;height:16px;flex:0 0 16px;opacity:.72}
+.privacy-amount.is-hidden{color:#16a36b!important}
+.privacy-dots{font-size:clamp(20px,2.4vw,29px);letter-spacing:5px;color:#16a36b;text-shadow:0 0 10px #16a36b22}
+.privacy-amount:focus-visible{outline:2px solid #16a36b;outline-offset:5px;border-radius:5px}
