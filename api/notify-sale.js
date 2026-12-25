@@ -77,19 +77,16 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
 
 async function updateNotificationOutbox(saleId, status, result, errorText, accessToken) {
   if (!saleId) return;
-  const now = new Date().toISOString();
   await supabaseRequest(
-    'push_notification_outbox?sale_id=eq.' + encodeURIComponent(saleId),
+    'rpc/record_push_notification_outcome',
     accessToken,
-    'PATCH',
+    'POST',
     {
-      status,
-      attempts: 1,
-      last_attempt_at: now,
-      sent_count: Number(result?.sent || 0),
-      failed_count: Number(result?.failed || 0),
-      last_error: errorText ? String(errorText).slice(0, 500) : null,
-      delivered_at: status === 'sent' ? now : null
+      p_sale_id: saleId,
+      p_status: status,
+      p_sent: Number(result?.sent || 0),
+      p_failed: Number(result?.failed || 0),
+      p_error: errorText ? String(errorText).slice(0, 500) : null
     },
     null
   ).catch(error => console.error('Could not update sale notification outbox', { saleId, message: error?.message || error }));
