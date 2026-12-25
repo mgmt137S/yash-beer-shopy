@@ -77,19 +77,16 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
 
 async function updateNotificationOutbox(saleId, status, result, errorText, accessToken) {
   if (!saleId) return;
-  const now = new Date().toISOString();
   await supabaseRequest(
-    'push_notification_outbox?sale_id=eq.' + encodeURIComponent(saleId),
+    'rpc/record_push_notification_outcome',
     accessToken,
-    'PATCH',
+    'POST',
     {
-      status,
-      attempts: 1,
-      last_attempt_at: now,
-      sent_count: Number(result?.sent || 0),
-      failed_count: Number(result?.failed || 0),
-      last_error: errorText ? String(errorText).slice(0, 500) : null,
-      delivered_at: status === 'sent' ? now : null
+      p_sale_id: saleId,
+      p_status: status,
+      p_sent: Number(result?.sent || 0),
+      p_failed: Number(result?.failed || 0),
+      p_error: errorText ? String(errorText).slice(0, 500) : null
     },
     null
   ).catch(error => console.error('Could not update sale notification outbox', { saleId, message: error?.message || error }));
@@ -120,10 +117,7 @@ export default async function handler(req, res) {
     console.info('Shop push targets resolved', { userId: user.id, subscriptionCount: subscriptions?.length || 0, test: req.body?.test === true });
 
     if (req.body?.test === true) {
-      if (!subscriptions?.length) {
-      await updateNotificationOutbox(saleId, 'failed', { sent: 0, failed: 0 }, 'No registered shop phone subscriptions', accessToken);
-      return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
-    }
+      if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
       const testPayload = JSON.stringify({
         title: 'YASH BEER SHOP · Test notification',
         body: 'Phone push delivery is working on this device.',
@@ -153,7 +147,10 @@ export default async function handler(req, res) {
     const lines = details?.items || [];
     if (!sale) return res.status(404).json({ error: 'Completed sale not found for this shop' });
     if (!lines.length) return res.status(404).json({ error: 'Sale item details are unavailable' });
-    if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
+    if (!subscriptions?.length) {
+      await updateNotificationOutbox(saleId, 'failed', { sent: 0, failed: 0 }, 'No registered shop phone subscriptions', accessToken);
+      return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
+    }
 
     const quantity = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
     const amount = Number(sale.total_amount || 0);
