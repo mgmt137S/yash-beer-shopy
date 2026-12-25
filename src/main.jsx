@@ -134,16 +134,38 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const ids=ownSaleIdsRef.current;ids.add(saleId);
   while(ids.size>50)ids.delete(ids.values().next().value);
  }
- async function sendSalePushNotification(saleId){
+
+ async function recordNotificationAttempt(saleId, status, result, errorText) {
   if(!saleId)return;
   try{
+   const {error}=await supabase.from('push_notification_outbox')
+    .update({
+      status,
+      attempts:1,
+      last_attempt_at:new Date().toISOString(),
+      sent_count:Number(result?.sent||0),
+      failed_count:Number(result?.failed||0),
+      last_error:errorText?String(errorText).slice(0,500):null,
+      delivered_at:status==='sent'?new Date().toISOString():null
+    })
+    .eq('sale_id',saleId);
+   if(error)throw error;
+  }catch(updateError){
+   console.warn('Could not record phone notification delivery result',updateError);
+  }
+ }
+
+ async function sendSalePushNotification(saleId){
+  if(!saleId)return false;
+  let result={};
+  try{
    const activeSession=await getFreshShopSession('Phone alert session',false,sessionClockNow());
-   let response=null,result={},lastRequestError=null;
+   let response=null,lastRequestError=null;
    for(let attempt=0;attempt<3;attempt++){
     try{
      response=await fetch('/api/notify-sale',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+activeSession.access_token},body:JSON.stringify({sale_id:saleId})});
      result=await response.json().catch(()=>({}));
-     const retryable=[408,425,429,500,502,504].includes(response.status);
+     const retryable=[408,425,429,500,502,503,504].includes(response.status);
      if(response.ok||!retryable||attempt===2)break;
     }catch(requestError){
      lastRequestError=requestError;
@@ -153,21 +175,18 @@ async function getOrCreatePushSubscription(registration,publicKey){
    }
    if(!response)throw lastRequestError||new Error('The phone notification request could not be completed.');
    const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
-   if(!response.ok||!result.sent){
+   const deliveryStatus=Number(result.sent||0)===total&&total>0?'sent':Number(result.sent||0)>0?'partial':'failed';
+   await recordNotificationAttempt(saleId,deliveryStatus,result,result.errors?.[0]?.message||result.message||result.error||null);
+   if(!response.ok||deliveryStatus!=='sent'){
     const message=result.errors?.[0]?.message||result.message||result.error||'The push provider did not confirm delivery.';
-    console.warn('Sale push notification failed',result);
-    say(result.message||('Sale saved, but phone alert failed: '+message));
-    return false;
-   }
-   if(Number(result.failed||0)>0){
-    const message=result.errors?.[0]?.message||'One or more devices rejected the push.';
-    console.warn('Some shop phone notifications failed',result);
-    say('Sale saved. Phone alerts accepted by '+result.sent+'/'+total+' devices; '+result.failed+' failed. '+message);
+    console.warn('Sale push notification failed',{saleId,...result});
+    say('Sale saved. Phone alert '+deliveryStatus+': '+message);
     return false;
    }
    return true;
   }catch(notificationError){
-   console.warn('Sale push notification request failed',notificationError);
+   await recordNotificationAttempt(saleId,'failed',result,notificationError?.message||'Notification request failed');
+   console.warn('Sale push notification request failed',{saleId,error:notificationError});
    say('Sale saved, but phone alert failed: '+(notificationError?.message||'Please use Test phone alert.'));
    return false;
   }
