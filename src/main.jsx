@@ -407,7 +407,8 @@ async function getOrCreatePushSubscription(registration,publicKey){
  },[session?.user?.id,refresh,retryAuth]);
  useEffect(()=>{
   if(!session)return;
-  let active=true,currentChannel=null,retryTimer=null,retryAttempt=0,reconnecting=false;
+  let active=true,currentChannel=null,retryTimer=null,retryAttempt=0,reconnecting=false,refreshTimer=null;
+  const scheduleRefresh=()=>{if(refreshTimer)clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{refreshTimer=null;if(active)refresh()},500)};
   const scheduleReconnect=()=>{
    if(!active||retryTimer)return;
    setSyncStatus('RECONNECTING');
@@ -425,13 +426,13 @@ async function getOrCreatePushSubscription(registration,publicKey){
   const connect=()=>{
    if(!active||currentChannel)return;
    const channel=supabase.channel('shop-live')
-    .on('postgres_changes',{event:'*',schema:'public',table:'sales'},payload=>{refresh();const sale=payload?.new;const isOwnSale=payload?.eventType==='INSERT'&&sale?.id&&ownSaleIdsRef.current.has(sale.id);if(payload?.eventType==='UPDATE'||(payload?.eventType==='INSERT'&&!isOwnSale))setReportRefreshToken(v=>v+1);if(payload?.eventType==='INSERT'&&sale?.status==='completed'&&!isOwnSale)window.setTimeout(()=>showInAppSaleFallback(sale),450)})
-    .on('postgres_changes',{event:'*',schema:'public',table:'sale_items'},()=>refresh())
-    .on('postgres_changes',{event:'*',schema:'public',table:'inventory_balances'},()=>refresh())
-    .on('postgres_changes',{event:'*',schema:'public',table:'expenses'},()=>refresh())
-    .on('postgres_changes',{event:'*',schema:'public',table:'stock_movements'},()=>refresh())
-    .on('postgres_changes',{event:'*',schema:'public',table:'fridge_settings'},()=>refresh())
-    .on('postgres_changes',{event:'*',schema:'public',table:'products'},()=>refresh());
+    .on('postgres_changes',{event:'*',schema:'public',table:'sales'},payload=>{scheduleRefresh();const sale=payload?.new;const isOwnSale=payload?.eventType==='INSERT'&&sale?.id&&ownSaleIdsRef.current.has(sale.id);if(payload?.eventType==='UPDATE'||(payload?.eventType==='INSERT'&&!isOwnSale))setReportRefreshToken(v=>v+1);if(payload?.eventType==='INSERT'&&sale?.status==='completed'&&!isOwnSale)window.setTimeout(()=>showInAppSaleFallback(sale),450)})
+    .on('postgres_changes',{event:'*',schema:'public',table:'sale_items'},scheduleRefresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'inventory_balances'},scheduleRefresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'expenses'},scheduleRefresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'stock_movements'},scheduleRefresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'fridge_settings'},scheduleRefresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'products'},scheduleRefresh);
    currentChannel=channel;
    channel.subscribe(status=>{
     if(!active)return;
@@ -441,12 +442,12 @@ async function getOrCreatePushSubscription(registration,publicKey){
    });
   };
   connect();
-  const onOnline=()=>{if(active){refresh();scheduleReconnect()}};
-  const onFocus=()=>{if(document.visibilityState==='visible'){refresh();if(retryTimer)scheduleReconnect()}};
+  const onOnline=()=>{if(active)scheduleReconnect()};
+  const onFocus=()=>{if(document.visibilityState==='visible'&&retryTimer)scheduleReconnect()};
   window.addEventListener('online',onOnline);
   window.addEventListener('focus',onFocus);
   return()=>{
-   active=false;if(retryTimer)clearTimeout(retryTimer);
+   active=false;if(retryTimer)clearTimeout(retryTimer);if(refreshTimer)clearTimeout(refreshTimer);
    window.removeEventListener('online',onOnline);window.removeEventListener('focus',onFocus);
    if(currentChannel)supabase.removeChannel(currentChannel);
   };
@@ -454,33 +455,11 @@ async function getOrCreatePushSubscription(registration,publicKey){
  useEffect(()=>{
   if(!session)return;
   const tick=()=>setServerNow(v=>v>0?v+1000:v);
-  let probeInFlight=false;
-  const syncClock=async()=>{
-   if(probeInFlight||!navigator.onLine)return;
-   probeInFlight=true;
-   try{
-    const {data,error}=await withTimeout(supabase.rpc('get_dashboard_summary'),35000,'Shop server health check');
-    if(error)throw error;
-    setDashboardSummary(data||null);
-    if(data?.server_time)syncServerClock(data.server_time);
-    setIsOnline(typeof navigator==='undefined'?true:navigator.onLine);
-    setOfflineMode(false);
-    setSyncStatus(current=>current==='SERVER_UNAVAILABLE'?'CONNECTING':current);
-   }catch(e){
-    console.warn('Shop server health check failed; automatic retry will continue',e);
-    setIsOnline(typeof navigator==='undefined'?false:navigator.onLine);
-    setOfflineMode(false);
-    setSyncStatus('SERVER_UNAVAILABLE');
-   }finally{probeInFlight=false}
-  };
-  syncClock();
   const id=setInterval(tick,1000);
-  const clockPoll=setInterval(syncClock,300000);
-  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},300000);
-  const refreshIfActive=()=>{if(document.visibilityState==='visible'){syncClock();refresh()}};
-  window.addEventListener('focus',refreshIfActive);
+  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},900000);
+  const refreshIfActive=()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()};
   document.addEventListener('visibilitychange',refreshIfActive);
-  return()=>{clearInterval(id);clearInterval(clockPoll);clearInterval(dataRefresh);window.removeEventListener('focus',refreshIfActive);document.removeEventListener('visibilitychange',refreshIfActive)};
+  return()=>{clearInterval(id);clearInterval(dataRefresh);document.removeEventListener('visibilitychange',refreshIfActive)};
  },[session?.user?.id,refresh]);
  useEffect(()=>{
   if(!session||!scanner?.enabled||typeof navigator==='undefined'||!navigator.wakeLock)return;
