@@ -74,6 +74,27 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
   };
 }
 
+
+async function updateNotificationOutbox(saleId, status, result, errorText, accessToken) {
+  if (!saleId) return;
+  const now = new Date().toISOString();
+  await supabaseRequest(
+    'push_notification_outbox?sale_id=eq.' + encodeURIComponent(saleId),
+    accessToken,
+    'PATCH',
+    {
+      status,
+      attempts: 1,
+      last_attempt_at: now,
+      sent_count: Number(result?.sent || 0),
+      failed_count: Number(result?.failed || 0),
+      last_error: errorText ? String(errorText).slice(0, 500) : null,
+      delivered_at: status === 'sent' ? now : null
+    },
+    null
+  ).catch(error => console.error('Could not update sale notification outbox', { saleId, message: error?.message || error }));
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!SUPABASE_URL || !SUPABASE_KEY || !VAPID_PRIVATE_KEY || !VAPID_PUBLIC_KEY) {
@@ -99,7 +120,10 @@ export default async function handler(req, res) {
     console.info('Shop push targets resolved', { userId: user.id, subscriptionCount: subscriptions?.length || 0, test: req.body?.test === true });
 
     if (req.body?.test === true) {
-      if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
+      if (!subscriptions?.length) {
+      await updateNotificationOutbox(saleId, 'failed', { sent: 0, failed: 0 }, 'No registered shop phone subscriptions', accessToken);
+      return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
+    }
       const testPayload = JSON.stringify({
         title: 'YASH BEER SHOP · Test notification',
         body: 'Phone push delivery is working on this device.',
@@ -146,7 +170,9 @@ export default async function handler(req, res) {
     });
 
     const result = await sendPushToSubscriptions(subscriptions, payload, accessToken);
-    console.info('Sale push delivery result', { saleId, total: result.total, sent: result.sent, failed: result.failed });
+    const deliveryStatus = result.sent === result.total && result.total > 0 ? 'sent' : result.sent > 0 ? 'partial' : 'failed';
+    await updateNotificationOutbox(saleId, deliveryStatus, result, result.errors?.[0]?.message || null, accessToken);
+    console.info('Sale push delivery result', { saleId, total: result.total, sent: result.sent, failed: result.failed, deliveryStatus });
     return res.status(result.sent > 0 && result.failed === 0 ? 200 : 502).json(result);
   } catch (error) {
     console.error('Phone sale notification failed', error);
