@@ -443,7 +443,7 @@ async function getOrCreatePushSubscription(registration,publicKey){
   };
   connect();
   const onOnline=()=>{if(active)scheduleReconnect()};
-  const onFocus=()=>{if(document.visibilityState==='visible'&&retryTimer)scheduleReconnect()};
+  const onFocus=()=>{if(document.visibilityState==='visible'){refresh();if(retryTimer)scheduleReconnect()}};
   window.addEventListener('online',onOnline);
   window.addEventListener('focus',onFocus);
   return()=>{
