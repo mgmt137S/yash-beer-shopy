@@ -139,3 +139,7 @@
 .privacy-amount.is-hidden{color:#16a36b!important}
 .privacy-dots{font-size:clamp(20px,2.4vw,29px);letter-spacing:5px;color:#16a36b;text-shadow:0 0 10px #16a36b22}
 .privacy-amount:focus-visible{outline:2px solid #16a36b;outline-offset:5px;border-radius:5px}
+
+
+/* Inventory cards: show brand on each card so the grid stays tightly packed. */
+.product-brand{font-size:10px;font-weight:800;letter-spacing:.35px;text-transform:uppercase;color:#718579;margin:0 0 3px;line-height:1.2}
