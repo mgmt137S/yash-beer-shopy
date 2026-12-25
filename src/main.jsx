@@ -475,8 +475,8 @@ async function getOrCreatePushSubscription(registration,publicKey){
   };
   syncClock();
   const id=setInterval(tick,1000);
-  const clockPoll=setInterval(syncClock,20000);
-  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},30000);
+  const clockPoll=setInterval(syncClock,300000);
+  const dataRefresh=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refresh()},300000);
   const refreshIfActive=()=>{if(document.visibilityState==='visible'){syncClock();refresh()}};
   window.addEventListener('focus',refreshIfActive);
   document.addEventListener('visibilitychange',refreshIfActive);
