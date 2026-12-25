@@ -2,6 +2,9 @@ import webpush from 'web-push';
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY;
+const VAPID_PRIVATE_KEY = VAPID_PRIVATE_KEY;
+
 
 async function supabaseRequest(path, accessToken, method = 'GET', body, prefer = 'return=minimal') {
   const headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' };
@@ -25,8 +28,8 @@ async function supabaseRequest(path, accessToken, method = 'GET', body, prefer =
 async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
   webpush.setVapidDetails(
     process.env.VAPID_SUBJECT || 'https://beer-shopy.vercel.app',
-    process.env.VITE_VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY
+    VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY
   );
   const outcomes = await Promise.allSettled(subscriptions.map(async subscription => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -73,8 +76,8 @@ async function sendPushToSubscriptions(subscriptions, payload, accessToken) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!SUPABASE_URL || !SUPABASE_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VITE_VAPID_PUBLIC_KEY) {
-    return res.status(503).json({ error: 'Phone notification service is not configured' });
+  if (!SUPABASE_URL || !SUPABASE_KEY || !VAPID_PRIVATE_KEY || !VAPID_PUBLIC_KEY) {
+    return res.status(503).json({ error: 'Phone notification service is not configured', missing: [!SUPABASE_URL?'SUPABASE_URL':null,!SUPABASE_KEY?'SUPABASE_PUBLISHABLE_KEY':null,!VAPID_PRIVATE_KEY?'VAPID_PRIVATE_KEY':null,!VAPID_PUBLIC_KEY?'VAPID_PUBLIC_KEY':null].filter(Boolean) });
   }
   const authorization = req.headers.authorization || '';
   const accessToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
@@ -93,6 +96,7 @@ export default async function handler(req, res) {
       {},
       null
     );
+    console.info('Shop push targets resolved', { userId: user.id, subscriptionCount: subscriptions?.length || 0, test: req.body?.test === true });
 
     if (req.body?.test === true) {
       if (!subscriptions?.length) return res.status(200).json({ sent: 0, failed: 0, total: 0, message: 'No phone is subscribed for this shop yet' });
@@ -143,7 +147,7 @@ export default async function handler(req, res) {
 
     const result = await sendPushToSubscriptions(subscriptions, payload, accessToken);
     console.info('Sale push delivery result', { saleId, total: result.total, sent: result.sent, failed: result.failed });
-    return res.status(result.sent > 0 ? 200 : 502).json(result);
+    return res.status(result.sent > 0 && result.failed === 0 ? 200 : 502).json(result);
   } catch (error) {
     console.error('Phone sale notification failed', error);
     return res.status(error.status === 401 ? 401 : 500).json({
