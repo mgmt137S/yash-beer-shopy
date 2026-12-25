@@ -135,25 +135,6 @@ async function getOrCreatePushSubscription(registration,publicKey){
   while(ids.size>50)ids.delete(ids.values().next().value);
  }
 
- async function recordNotificationAttempt(saleId, status, result, errorText) {
-  if(!saleId)return;
-  try{
-   const {error}=await supabase.from('push_notification_outbox')
-    .update({
-      status,
-      attempts:1,
-      last_attempt_at:new Date().toISOString(),
-      sent_count:Number(result?.sent||0),
-      failed_count:Number(result?.failed||0),
-      last_error:errorText?String(errorText).slice(0,500):null,
-      delivered_at:status==='sent'?new Date().toISOString():null
-    })
-    .eq('sale_id',saleId);
-   if(error)throw error;
-  }catch(updateError){
-   console.warn('Could not record phone notification delivery result',updateError);
-  }
- }
 
  async function sendSalePushNotification(saleId){
   if(!saleId)return false;
@@ -176,7 +157,6 @@ async function getOrCreatePushSubscription(registration,publicKey){
    if(!response)throw lastRequestError||new Error('The phone notification request could not be completed.');
    const total=Number(result.total??(Number(result.sent||0)+Number(result.failed||0)));
    const deliveryStatus=Number(result.sent||0)===total&&total>0?'sent':Number(result.sent||0)>0?'partial':'failed';
-   await recordNotificationAttempt(saleId,deliveryStatus,result,result.errors?.[0]?.message||result.message||result.error||null);
    if(!response.ok||deliveryStatus!=='sent'){
     const message=result.errors?.[0]?.message||result.message||result.error||'The push provider did not confirm delivery.';
     console.warn('Sale push notification failed',{saleId,...result});
@@ -185,7 +165,6 @@ async function getOrCreatePushSubscription(registration,publicKey){
    }
    return true;
   }catch(notificationError){
-   await recordNotificationAttempt(saleId,'failed',result,notificationError?.message||'Notification request failed');
    console.warn('Sale push notification request failed',{saleId,error:notificationError});
    say('Sale saved, but phone alert failed: '+(notificationError?.message||'Please use Test phone alert.'));
    return false;
