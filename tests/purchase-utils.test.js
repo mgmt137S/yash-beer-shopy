@@ -21,7 +21,7 @@ test('tax invoice parser reads sample-style supplier, invoice, date, cases, rate
     'Charges @2% 1673.00',
     'Other Charges 10.00',
     'Bill Amt : 85323.00'
-  ].join('\\n');
+  ].join('\n');
   const parsed = parseSupplierBill(text, products);
   assert.equal(parsed.supplier, 'KRESCENT SOFT-SKILLS PVT LTD');
   assert.equal(parsed.invoice_number, 'B-2863');
@@ -44,7 +44,7 @@ test('credit memo parser detects M/s supplier and does not confuse 500ml and 650
     'Date : 14/12/2026',
     'TUBORG STRONG PREMIUM CAN 500ml 5 0 125 2770 13850',
     'Grand Total : 13850.00'
-  ].join('\\n');
+  ].join('\n');
   const parsed = parseSupplierBill(text, products);
   assert.equal(parsed.document_type, 'credit_memo');
   assert.equal(parsed.supplier, 'M/s Vive Samrat');
