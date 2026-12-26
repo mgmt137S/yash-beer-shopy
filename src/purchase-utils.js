@@ -75,9 +75,12 @@ export function parseSupplierBill(text, products = []) {
   const lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const isCreditMemo = /credit\s*(memo|note)/i.test(source);
   const rows = [];
+  let tableSection = false;
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
+    if (line === '[[TABLE OCR]]') { tableSection = true; continue; }
+    const sourceKind = tableSection ? 'table' : 'full';
     const sizeMatch = line.match(sizePattern);
     if (!sizeMatch) continue;
 
@@ -122,6 +125,7 @@ export function parseSupplierBill(text, products = []) {
       rate_per_case: rate,
       product_amount: amount,
       case_capacity: Number(product?.case_capacity || 0),
+      source_kind: sourceKind,
       matched: Boolean(product),
       uncertain: uncertain || !product,
       confidence: product
@@ -134,7 +138,7 @@ export function parseSupplierBill(text, products = []) {
       existing.size_ml === size &&
       ((product?.id && existing.product_id === product.id) ||
        cleanProductText(existing.extracted_name) === cleanProductText(name)) &&
-      (existing.uncertain || row.uncertain ||
+      (existing.source_kind !== row.source_kind ||
        (Number(existing.cases) === Number(row.cases) && Number(existing.bottles) === Number(row.bottles)))
     );
     if (duplicate < 0) {
