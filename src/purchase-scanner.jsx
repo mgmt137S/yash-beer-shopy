@@ -43,9 +43,11 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     try{
       const image=new Image();image.src=url;
       await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Could not prepare the bill table crop.'))});
-      const sx=Math.round(image.width*.025),sy=Math.round(image.height*.22);
-      const sw=Math.round(image.width*.95),sh=Math.round(image.height*.46);
-      const canvas=document.createElement('canvas');canvas.width=3000;canvas.height=Math.round(3000*sh/sw);
+      // Focus on the printed product table rather than a large blank lower-page area.
+      // This crop works across portrait and rotated landscape supplier bills.
+      const sx=Math.round(image.width*.025),sy=Math.round(image.height*.24);
+      const sw=Math.round(image.width*.95),sh=Math.round(image.height*.32);
+      const canvas=document.createElement('canvas');canvas.width=3600;canvas.height=Math.round(3600*sh/sw);
       canvas.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
       return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));
     }finally{URL.revokeObjectURL(url)}
