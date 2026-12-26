@@ -40,7 +40,7 @@ const parseBill = (text, products) => {
   const rows = [];
   for (let i=0;i<lines.length;i++) {
     const line = lines[i];
-    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i);
+    const sizeMatch = line.match(/\b([0-9S]{2,4})\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i);
     if (!sizeMatch) continue;
     const size = Number(sizeMatch[1].replace(/S/gi,'5'));
     const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
@@ -52,7 +52,15 @@ const parseBill = (text, products) => {
     const namePart=line.slice(0,sizeMatch.index).replace(/[|:;]+$/,'').trim();
     const product=matchProduct(namePart,size,products);
     if(!namePart||(!cases&&!bottles&&!amount))continue;
-    const candidate={id:'line-'+i,extracted_name:namePart,product_id:product?.id||'',size_ml:size,cases,bottles,rate_per_case:rate,product_amount:amount,matched:!!product,uncertain,confidence:product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually'};
+    let confidence=product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually';
+    const capacity=Number(product?.case_capacity||0),units=cases*capacity+bottles;
+    if(rate>0&&amount>0&&capacity>0&&units>0){
+      const caseAmount=rate*cases+(rate/capacity)*bottles,bottleAmount=rate*units;
+      const caseFit=Math.abs(caseAmount-amount)<=Math.max(2,amount*.02),bottleFit=Math.abs(bottleAmount-amount)<=Math.max(2,amount*.02);
+      if(bottleFit&&!caseFit){rate=Number((rate*capacity).toFixed(2));confidence='Rate read per bottle and converted to per-case rate — verify';}
+      else if(!caseFit&&!bottleFit){uncertain=true;confidence='Rate unit does not reconcile with line amount — verify manually';}
+    }
+    const candidate={id:'line-'+i,extracted_name:namePart,product_id:product?.id||'',size_ml:size,cases,bottles,rate_per_case:rate,product_amount:amount,matched:!!product,uncertain,confidence};
     const duplicate=rows.findIndex(row=>row.size_ml===size&&((product?.id&&row.product_id===product.id)||clean(row.extracted_name)===clean(namePart)));
     if(duplicate<0)rows.push(candidate);
     else if(rows[duplicate].uncertain&&!candidate.uncertain)rows[duplicate]=candidate;
@@ -60,7 +68,7 @@ const parseBill = (text, products) => {
   const totalMatch=String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
   const decimalAmounts=(String(text).match(/\b\d[\d,]*\.\d{2}\b/g)||[]).map(numberFrom);
   const total=totalMatch?numberFrom(totalMatch[1]):Math.max(0,...decimalAmounts);
-  const firstRowIndex=lines.findIndex(line=>/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i.test(line));
+  const firstRowIndex=lines.findIndex(line=>/\b([0-9S]{2,4})\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i.test(line));
   const nextTotalIndex=lines.findIndex((line,index)=>index>firstRowIndex&&/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
   const totalLineIndex=nextTotalIndex>=0?nextTotalIndex:lines.length;
   let additionalCharges=0;
