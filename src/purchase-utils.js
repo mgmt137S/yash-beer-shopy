@@ -159,28 +159,13 @@ export function parseSupplierBill(text, products = []) {
   }
 
   const totalMatch = source.match(/(?:bill\s*amt|bill\s*amount|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+(?:[.,]\d{2})?)/i);
-  const decimalAmounts = (source.match(/\b\d[\d,]*[.,]\d{2}\b/g) || []).map(moneyToNumber);
-  const total = totalMatch ? moneyToNumber(totalMatch[1]) : Math.max(0, ...decimalAmounts);
+  const total = totalMatch ? moneyToNumber(totalMatch[1]) : 0;
 
-  const firstRowIndex = lines.findIndex(line => sizePattern.test(line));
-  const nextTotalIndex = lines.findIndex((line, index) =>
-    index > firstRowIndex && /bill\s*amt|grand\s*total|net\s*payable/i.test(line)
-  );
-  const totalLineIndex = nextTotalIndex >= 0 ? nextTotalIndex : lines.length;
-  let additionalCharges = 0;
-
-  if (firstRowIndex >= 0 && totalLineIndex > firstRowIndex) {
-    for (const chargeLine of lines.slice(firstRowIndex + 1, totalLineIndex)) {
-      if (!/(charg|harg|andling|freight|carting|levy|tax|duty|%)/i.test(chargeLine)) continue;
-      const amounts = (chargeLine.match(/\d[\d,]*(?:[.,]\d{1,2})?/g) || [])
-        .map(moneyToNumber).filter(value => value > 0);
-      if (amounts.length) additionalCharges += amounts[amounts.length - 1];
-    }
-  }
-
+  // A one-product invoice may print total cases and loose bottles beside the vehicle number.
+  // Prefer this explicit footer quantity when row OCR has split or missed the CS column.
   if (rows.length === 1) {
     const footer = lines.map(line =>
-      line.match(/vehicle\s*no\s*[:.]?\s*[a-z]{1,3}[- ]?\d{2}[- ]?[a-z]{1,3}[- ]?\d{4}\s+(\d+)\s+(\d+)/i)
+      line.match(/vehicle\\s*no\\s*[:.]?\\s*[a-z]{1,3}[- ]?\\d{2}[- ]?[a-z]{1,3}[- ]?\\d{4}\\s+(\\d+)\\s+(\\d+)/i)
     ).find(Boolean);
     if (footer) {
       rows[0].cases = Number(footer[1]);
@@ -188,23 +173,33 @@ export function parseSupplierBill(text, products = []) {
       rows[0].uncertain = true;
       rows[0].confidence = 'Quantity cross-checked with invoice footer — verify';
     }
-    if (total > 0 && additionalCharges > 0 && total > additionalCharges) {
-      rows[0].product_amount = Number((total - additionalCharges).toFixed(2));
-      rows[0].uncertain = true;
-      rows[0].confidence = 'Amount derived from bill total less separately listed charges — verify';
-    }
-    if (!rows[0].rate_per_case && rows[0].cases > 0 && rows[0].product_amount > 0) {
-      const capacity = Number(rows[0].case_capacity || 0);
-      const effectiveCases = capacity > 0 ? rows[0].cases + rows[0].bottles / capacity : rows[0].cases;
+    const capacity = Number(rows[0].case_capacity || 0);
+    const effectiveCases = capacity > 0
+      ? rows[0].cases + rows[0].bottles / capacity
+      : rows[0].cases;
+    if (!rows[0].rate_per_case && effectiveCases > 0 && rows[0].product_amount > 0) {
       rows[0].rate_per_case = Number((rows[0].product_amount / effectiveCases).toFixed(2));
+      rows[0].uncertain = true;
       rows[0].confidence = 'Case rate calculated from line amount and quantity — verify';
+    }
+    if (!rows[0].product_amount && rows[0].rate_per_case > 0 && effectiveCases > 0) {
+      rows[0].product_amount = Number((rows[0].rate_per_case * effectiveCases).toFixed(2));
+      rows[0].uncertain = true;
+      rows[0].confidence = 'Line amount calculated from rate and quantity — verify';
     }
     inferRatePerCase(rows[0]);
   }
 
-  if (additionalCharges === 0 && total > 0 && rows.length > 0) {
-    const subtotal = rows.reduce((sum, row) => sum + moneyToNumber(row.product_amount), 0);
-    if (total > subtotal) additionalCharges = Number((total - subtotal).toFixed(2));
+  // Allocate only the final-total difference. Partial OCR-read charge lines must
+  // never overwrite a printed product amount or cause charges to be double-counted.
+  const productSubtotal = rows.reduce((sum, row) => sum + moneyToNumber(row.product_amount), 0);
+  const additionalCharges = total > 0 && productSubtotal > 0 && total >= productSubtotal
+    ? Number((total - productSubtotal).toFixed(2)) : 0;
+  if (total > 0 && productSubtotal > total + 1) {
+    rows.forEach(row => {
+      row.uncertain = true;
+      row.confidence = 'Product amounts exceed invoice total — verify all amounts';
+    });
   }
 
   const supplier = lines.find(line =>
