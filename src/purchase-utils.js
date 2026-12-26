@@ -166,7 +166,7 @@ export function parseSupplierBill(text, products = []) {
   // A one-product invoice may print total cases and loose bottles beside the vehicle number.
   // Prefer this explicit footer quantity when row OCR has split or missed the CS column.
   if (rows.length === 1) {
-    const footer = source.match(/vehicle\\s*no[\\s:.-]*[a-z]{1,3}[- ]?\\d{2}[- ]?[a-z]{1,3}[- ]?\\d{4}[\\s|,:]+(\\d+)[\\s|,:]+(\\d+)/i);
+    const footer = source.match(/vehicle\s*no[\s:.-]*[a-z]{1,3}[- ]?\d{2}[- ]?[a-z]{1,3}[- ]?\d{4}[\s|,:]+(\d+)[\s|,:]+(\d+)/i);
     if (footer) {
       rows[0].cases = Number(footer[1]);
       rows[0].bottles = Number(footer[2]);
