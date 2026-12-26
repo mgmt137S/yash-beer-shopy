@@ -95,3 +95,18 @@ test('reads decimal comma currency without treating the cents as thousands', () 
   assert.equal(moneyToNumber('85323,00'), 85323);
   assert.equal(moneyToNumber('83,100.00'), 83100);
 });
+
+test('repeated product lines with different batches or quantities are preserved', () => {
+  const text = [
+    'KRESCENT SOFT-SKILLS PVT LTD',
+    'Inv No : INV-77',
+    'Date : 20-12-2026',
+    'HAYWARDS 2000 STRONG CAN BEER 111 500ml 1 0 125 2770 2770',
+    'HAYWARDS 2000 STRONG CAN BEER 222 500ml 2 0 125 2770 5540',
+    'Bill Amt : 8310.00'
+  ].join('\n');
+  const parsed = parseSupplierBill(text, products);
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].product_id, 'hay-500');
+  assert.equal(parsed.rows[1].cases, 2);
+});
