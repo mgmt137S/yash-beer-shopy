@@ -42,31 +42,62 @@ const parseBill = (text, products) => {
     if (!sizeMatch) continue;
     const size = Number(sizeMatch[1]);
     const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
-    let cases = 0, bottles = 0, rate = 0, amount = 0;
+    let cases = 0, bottles = 0, rate = 0, amount = 0, uncertain = false;
     if (values.length >= 5) {
       cases = Math.round(values[0]); bottles = Math.round(values[1]); rate = values[values.length-2]; amount = values[values.length-1];
     } else if (values.length === 4) {
-      cases = Math.round(values[0]); rate = values[2]; amount = values[3];
+      // Many supplier bills have columns for cases, loose bottles, MRP, rate and amount.
+      // If OCR loses one column, do not mistake MRP for the case rate.
+      cases = Math.round(values[0]); bottles = Math.round(values[1]); amount = values[3]; uncertain = true;
     } else if (values.length === 3) {
-      cases = Math.round(values[0]); rate = values[1]; amount = values[2];
+      cases = Math.round(values[0]); rate = values[1]; amount = values[2]; uncertain = true;
+    } else {
+      uncertain = true;
     }
     const namePart = line.slice(0,sizeMatch.index).replace(/[|:;]+$/,'').trim();
     const product = matchProduct(namePart,size,products);
     if (!namePart || (!cases && !bottles && !amount)) continue;
     rows.push({
-      id: 'line-'+i, extracted_name:namePart, product_id:product?.id || '',
+      id:'line-'+i, extracted_name:namePart, product_id:product?.id || '',
       size_ml:size, cases, bottles, rate_per_case:rate,
-      product_amount:amount, matched:!!product,
-      confidence:product?'Matched by product name and exact size':'Unmatched product — select manually'
+      product_amount:amount, matched:!!product, uncertain,
+      confidence:product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually'
     });
   }
-  const supplier = lines.find(x=>x.length>4 && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licence|license/i.test(x)) || '';
   const totalMatch = String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
   const total = totalMatch ? numberFrom(totalMatch[1]) : 0;
+  const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|500|650|750|1000)\s*ml\b/i.test(line));
+  const totalLineIndex = lines.findIndex(line=>/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
+  let additionalCharges = 0;
+  if(firstRowIndex>=0 && totalLineIndex>firstRowIndex){
+    for(const chargeLine of lines.slice(firstRowIndex+1,totalLineIndex)){
+      if(!/(charge|handling|freight|carting|levy|tax|duty|%)/i.test(chargeLine))continue;
+      const amounts=(chargeLine.match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom).filter(n=>n>0);
+      if(amounts.length)additionalCharges+=amounts[amounts.length-1];
+    }
+  }
+  if(rows.length===1){
+    const footer = lines.map(line=>line.match(/vehicle\s*no\s*:\s*[A-Z]{1,3}-\d{2}-[A-Z]{1,3}-\d{4}\s+(\d+)\s+(\d+)/i)).find(Boolean);
+    if(footer){
+      rows[0].cases=Number(footer[1]);rows[0].bottles=Number(footer[2]);
+      rows[0].uncertain=true;
+      rows[0].confidence='Quantity cross-checked with invoice footer — verify before confirming';
+    }
+    if(total>0 && additionalCharges>0 && total>additionalCharges){
+      rows[0].product_amount=Number((total-additionalCharges).toFixed(2));
+      rows[0].uncertain=true;
+      rows[0].confidence='Amount derived from bill total less separately listed charges — verify';
+    }
+    if(!rows[0].rate_per_case && rows[0].cases>0 && rows[0].product_amount>0){
+      rows[0].rate_per_case=Number((rows[0].product_amount/rows[0].cases).toFixed(2));
+      rows[0].confidence='Rate calculated from product amount ÷ cases — verify';
+    }
+  }
+  const supplier = lines.find(x=>x.length>4 && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licence|license/i.test(x)) || '';
   return {
-    supplier, invoice_number:findInvoiceNumber(text), invoice_date:parseDate(text)||dateToday(),
-    document_type:credit?'credit_memo':'invoice', total_amount:total, rows,
-    raw_text:text
+    supplier, invoice_number:findInvoiceNumber(text), invoice_date:parseDate(text),
+    document_type:credit?'credit_memo':'invoice', total_amount:total,
+    additional_charges:Number(additionalCharges.toFixed(2)), rows, raw_text:text
   };
 };
 
@@ -108,7 +139,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
       setSupplier(parsed.supplier);setInvoiceNumber(parsed.invoice_number);setInvoiceDate(parsed.invoice_date);
       setDocumentType(parsed.document_type);setTotalAmount(parsed.total_amount?String(parsed.total_amount):'');
       const sum=parsed.rows.reduce((a,r)=>a+Number(r.product_amount||0),0);
-      setAdditionalCharges(parsed.total_amount>sum?String((parsed.total_amount-sum).toFixed(2)):'0');
+      setAdditionalCharges(parsed.additional_charges>0?String(parsed.additional_charges.toFixed(2)):(parsed.total_amount>sum?String((parsed.total_amount-sum).toFixed(2)):'0'));
       setRows(parsed.rows);setMode('review');
       setNotice(parsed.rows.length?'OCR finished. Review every field before confirming.':'Text was read, but no product rows were confidently detected. Add product lines manually.');
       await worker.terminate();workerRef.current=null;
