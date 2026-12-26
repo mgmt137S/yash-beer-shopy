@@ -160,7 +160,8 @@ export function parseSupplierBill(text, products = []) {
   }
 
   const totalMatch = source.match(/(?:bill\s*amt|bill\s*amount|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+(?:[.,]\d{2})?)/i);
-  const total = totalMatch ? moneyToNumber(totalMatch[1]) : 0;
+  const decimalAmounts = (source.match(/\b\d[\d,]*[.,]\d{2}\b/g) || []).map(moneyToNumber);
+  const total = totalMatch ? moneyToNumber(totalMatch[1]) : Math.max(0, ...decimalAmounts);
 
   // A one-product invoice may print total cases and loose bottles beside the vehicle number.
   // Prefer this explicit footer quantity when row OCR has split or missed the CS column.
