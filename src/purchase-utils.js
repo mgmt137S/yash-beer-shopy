@@ -167,7 +167,7 @@ export function parseSupplierBill(text, products = []) {
   // Prefer this explicit footer quantity when row OCR has split or missed the CS column.
   if (rows.length === 1) {
     const footer = lines.map(line =>
-      line.match(/vehicle\\s*no\\s*[:.]?\\s*[a-z]{1,3}[- ]?\\d{2}[- ]?[a-z]{1,3}[- ]?\\d{4}\\s+(\\d+)\\s+(\\d+)/i)
+      line.match(/vehicle\s*no\s*[:.]?\s*[a-z]{1,3}[- ]?\d{2}[- ]?[a-z]{1,3}[- ]?\d{4}\s+(\d+)\s+(\d+)/i)
     ).find(Boolean);
     if (footer) {
       rows[0].cases = Number(footer[1]);
