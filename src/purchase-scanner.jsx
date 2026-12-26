@@ -3,91 +3,7 @@ import { createWorker } from 'tesseract.js';
 import { Camera, ScanLine, Upload, X, RotateCw, Crop, LoaderCircle, CheckCircle2, AlertTriangle, FileText, History, Plus, Trash2, RefreshCw } from 'lucide-react';
 
 const money = value => '₹' + Number(value || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const dateToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
-const clean = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g,'');
-const numberFrom = value => {
-  const raw=String(value||'').replace(/[₹\s]/g,'');
-  const normalized=/^\d+,\d{2}$/.test(raw)?raw.replace(',','.'):raw.replace(/,/g,'');
-  const n=Number(normalized);
-  return Number.isFinite(n)?n:0;
-};
-const parseDate = text => {
-  const m = String(text).match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
-  if (!m) return '';
-  return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
-};
-const findInvoiceNumber = text => {
-  const m = String(text).match(/(?:invoice\s*(?:no|number)|inv\s*no|bill\s*no)\s*[:#.-]?\s*([a-z0-9/-]+)/i);
-  return m?.[1]?.replace(/[.,;:]$/,'') || '';
-};
-const matchProduct = (line, size, products) => {
-  const source = clean(line);
-  const candidates = products.filter(p => Number(p.size_ml) === Number(size));
-  const scored = candidates.map(p => {
-    const brand = clean(p.brand || p.name);
-    const name = clean(p.name);
-    const exact = source.includes(name) || source.includes(brand);
-    const tokens = String(p.brand || p.name).toLowerCase().split(/[^a-z0-9]+/).filter(t=>t && !['beer','strong','can','bottle','premium','lager'].includes(t));
-    const allTokens = tokens.length > 0 && tokens.every(t=>source.includes(t)||(t.length>5&&source.includes(t.slice(1))));
-    return {product:p,score:exact?1:allTokens?0.9:0};
-  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
-  if (!scored.length || (scored[1] && scored[0].score===scored[1].score)) return null;
-  return scored[0].product;
-};
-const parseBill = (text, products) => {
-  const lines = String(text || '').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  const credit = /credit\s*(memo|note)/i.test(text);
-  const rows = [];
-  for (let i=0;i<lines.length;i++) {
-    const line = lines[i];
-    const sizeMatch = line.match(/\b([0-9S]{2,4})\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i);
-    if (!sizeMatch) continue;
-    const size = Number(sizeMatch[1].replace(/S/gi,'5'));
-    const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
-    let cases=0,bottles=0,rate=0,amount=0,uncertain=false;
-    if(values.length>=5){cases=Math.round(values[0]);bottles=Math.round(values[1]);rate=values[values.length-2];amount=values[values.length-1];}
-    else if(values.length===4){cases=Math.round(values[0]);bottles=Math.round(values[1]);amount=values[3];uncertain=true;}
-    else if(values.length===3){cases=Math.round(values[0]);rate=values[1];amount=values[2];uncertain=true;}
-    else uncertain=true;
-    const namePart=line.slice(0,sizeMatch.index).replace(/[|:;]+$/,'').trim();
-    const product=matchProduct(namePart,size,products);
-    if(!namePart||(!cases&&!bottles&&!amount))continue;
-    let confidence=product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually';
-    const capacity=Number(product?.case_capacity||0),units=cases*capacity+bottles;
-    if(rate>0&&amount>0&&capacity>0&&units>0){
-      const caseAmount=rate*cases+(rate/capacity)*bottles,bottleAmount=rate*units;
-      const caseFit=Math.abs(caseAmount-amount)<=Math.max(2,amount*.02),bottleFit=Math.abs(bottleAmount-amount)<=Math.max(2,amount*.02);
-      if(bottleFit&&!caseFit){rate=Number((rate*capacity).toFixed(2));confidence='Rate read per bottle and converted to per-case rate — verify';}
-      else if(!caseFit&&!bottleFit){uncertain=true;confidence='Rate unit does not reconcile with line amount — verify manually';}
-    }
-    const candidate={id:'line-'+i,extracted_name:namePart,product_id:product?.id||'',size_ml:size,cases,bottles,rate_per_case:rate,product_amount:amount,matched:!!product,uncertain,confidence};
-    const duplicate=rows.findIndex(row=>row.size_ml===size&&((product?.id&&row.product_id===product.id)||clean(row.extracted_name)===clean(namePart)));
-    if(duplicate<0)rows.push(candidate);
-    else if(rows[duplicate].uncertain&&!candidate.uncertain)rows[duplicate]=candidate;
-  }
-  const totalMatch=String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
-  const decimalAmounts=(String(text).match(/\b\d[\d,]*\.\d{2}\b/g)||[]).map(numberFrom);
-  const total=totalMatch?numberFrom(totalMatch[1]):Math.max(0,...decimalAmounts);
-  const firstRowIndex=lines.findIndex(line=>/\b([0-9S]{2,4})\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i.test(line));
-  const nextTotalIndex=lines.findIndex((line,index)=>index>firstRowIndex&&/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
-  const totalLineIndex=nextTotalIndex>=0?nextTotalIndex:lines.length;
-  let additionalCharges=0;
-  if(firstRowIndex>=0&&totalLineIndex>firstRowIndex){
-    for(const chargeLine of lines.slice(firstRowIndex+1,totalLineIndex)){
-      if(!/(charg|harg|andling|freight|carting|levy|tax|duty|%)/i.test(chargeLine))continue;
-      const amounts=(chargeLine.match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom).filter(n=>n>0);
-      if(amounts.length)additionalCharges+=amounts[amounts.length-1];
-    }
-  }
-  if(rows.length===1){
-    const footer=lines.map(line=>line.match(/vehicle\s*no\s*:\s*[A-Z]{1,3}-\d{2}-[A-Z]{1,3}-\d{4}\s+(\d+)\s+(\d+)/i)).find(Boolean);
-    if(footer){rows[0].cases=Number(footer[1]);rows[0].bottles=Number(footer[2]);rows[0].uncertain=true;rows[0].confidence='Quantity cross-checked with invoice footer — verify before confirming';}
-    if(total>0&&additionalCharges>0&&total>additionalCharges){rows[0].product_amount=Number((total-additionalCharges).toFixed(2));rows[0].uncertain=true;rows[0].confidence='Amount derived from bill total less separately listed charges — verify';}
-    if(!rows[0].rate_per_case&&rows[0].cases>0&&rows[0].product_amount>0){rows[0].rate_per_case=Number((rows[0].product_amount/rows[0].cases).toFixed(2));rows[0].confidence='Rate calculated from product amount ÷ cases — verify';}
-  }
-  const supplier=lines.find(x=>x.length>4&&!/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licence|license/i.test(x))||'';
-  return {supplier,invoice_number:findInvoiceNumber(text),invoice_date:parseDate(text),document_type:credit?'credit_memo':'invoice',total_amount:total,additional_charges:Number(additionalCharges.toFixed(2)),rows,raw_text:text};
-};
+import { moneyToNumber as numberFrom, cleanProductText as clean, parseSupplierBill as parseBill, calculatePurchaseCosts, validateSupplierPurchase } from './purchase-utils.js';
 
 export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=()=>{}}) {
   const [open,setOpen]=useState(false),[mode,setMode]=useState('menu'),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[rotation,setRotation]=useState(0),[cropMargin,setCropMargin]=useState(2.5);
@@ -171,11 +87,9 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     if(!documentTypeVerified) return setError('Check the original paper and confirm whether it is a Tax Invoice or Credit Memo before updating stock.');
     if(duplicateMatch) return setError('This supplier and invoice number already exist in Purchase History. Stock was not changed.');
     if(validRows.length!==rows.length) return setError('Match every product and enter its quantity before confirming. Unmatched rows cannot update stock.');
-    if(validRows.some(row=>Number(row.cases)<0||Number(row.bottles)<0||!Number.isFinite(Number(row.product_amount))||Number(row.product_amount)<0)) return setError('Check cases, bottles and product amounts.');
-    if(documentType==='invoice'&&subtotal<=0) return setError('Product amount must be greater than zero.');
     const total=numberFrom(totalAmount),charges=numberFrom(additionalCharges);
-    if(total<=0||charges<0) return setError('Enter a valid final invoice amount and non-negative additional charges.');
-    if(Math.abs(total-(subtotal+charges))>1) return setError('Product subtotal plus additional charges must match the final invoice amount. Correct the amounts before confirming.');
+    const validationErrors=validateSupplierPurchase({supplier,invoiceNumber,invoiceDate,rows,totalAmount:total,additionalCharges:charges,documentType});
+    if(validationErrors.length) return setError(validationErrors[0]);
     const payload=validRows.map(row=>({product_id:row.product_id,size_ml:Number(row.size_ml),cases:Number(row.cases||0),bottles:Number(row.bottles||0),rate_per_case:numberFrom(row.rate_per_case),product_amount:numberFrom(row.product_amount)}));
     setBusy(true);setError('');
     try{
@@ -220,13 +134,13 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
           {documentType==='credit_memo'&&<div className="purchase-alert warning"><AlertTriangle size={16}/>Credit Memo mode reduces Godown stock for the quantities below. It does not change purchase cost. Check the return quantities carefully.</div>}
           <div className="purchase-lines-head"><div><b>Product lines</b><small>{rows.length} detected / entered · {validRows.length} matched</small></div><button className="secondary" onClick={addManualRow}><Plus size={15}/> Add product</button></div>
           <div className="purchase-table-wrap"><table className="purchase-table"><thead><tr><th>Product / Match</th><th>Size</th><th>Cases</th><th>Loose</th><th>Rate / Case</th><th>Amount</th><th></th></tr></thead><tbody>
-            {rows.map(row=>{const product=products.find(p=>p.id===row.product_id);const capacity=Number(product?.case_capacity||0);const qty=Number(row.cases||0)*capacity+Number(row.bottles||0);const landed=qty>0?(numberFrom(row.product_amount)+numberFrom(additionalCharges)*(subtotal>0?numberFrom(row.product_amount)/subtotal:0))/qty:0;return <tr key={row.id}>
+            {rows.map(row=>{const product=products.find(p=>p.id===row.product_id);const capacity=Number(product?.case_capacity||0);const qty=Number(row.cases||0)*capacity+Number(row.bottles||0);const costs=calculatePurchaseCosts({productAmount:row.product_amount,additionalCharges,subtotal,quantity:qty,caseCapacity:capacity,ratePerCase:row.rate_per_case});return <tr key={row.id}>
               <td><select value={row.product_id} onChange={e=>{const p=products.find(x=>x.id===e.target.value);updateRow(row.id,{product_id:e.target.value,size_ml:p?.size_ml||row.size_ml,matched:!!p,confidence:p?'Manually matched':'Unmatched product'});}}><option value="">Unmatched — choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.size_ml}ml</option>)}</select><small className={row.uncertain?'match-bad':row.product_id?'match-good':'match-bad'}>{row.confidence}</small><input value={row.extracted_name} onChange={e=>updateRow(row.id,{extracted_name:e.target.value,product_id:''})} placeholder="Bill product name / edit OCR text"/></td>
               <td><input className="tiny-number" type="number" value={row.size_ml} onChange={e=>updateRow(row.id,{size_ml:e.target.value})}/></td>
               <td><input className="tiny-number" type="number" min="0" value={row.cases} onChange={e=>updateRow(row.id,{cases:e.target.value})}/></td>
               <td><input className="tiny-number" type="number" min="0" value={row.bottles} onChange={e=>updateRow(row.id,{bottles:e.target.value})}/></td>
               <td><input className="tiny-number" type="number" min="0" step=".01" value={row.rate_per_case} onChange={e=>updateRow(row.id,{rate_per_case:e.target.value})}/></td>
-              <td><input className="tiny-number" type="number" min="0" step=".01" value={row.product_amount} onChange={e=>updateRow(row.id,{product_amount:e.target.value})}/><small>{product&&capacity?'Basic '+money(numberFrom(row.rate_per_case)/capacity)+' / bottle · Landed '+money(landed*capacity)+' / case · '+money(landed)+' / bottle':''}</small></td>
+              <td><input className="tiny-number" type="number" min="0" step=".01" value={row.product_amount} onChange={e=>updateRow(row.id,{product_amount:e.target.value})}/><small>{product&&capacity?'Basic '+money(costs.basicCase)+' / case · '+money(costs.basicBottle)+' / bottle · Landed '+money(costs.landedCase)+' / case · '+money(costs.landedBottle)+' / bottle':''}</small></td>
               <td><button className="icon-btn" onClick={()=>setRows(current=>current.filter(x=>x.id!==row.id))} aria-label="Remove line"><Trash2 size={15}/></button></td>
             </tr>})}
             {!rows.length&&<tr><td colSpan="7">No product lines detected. Add a product manually.</td></tr>}
