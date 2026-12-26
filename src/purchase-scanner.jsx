@@ -40,7 +40,7 @@ const parseBill = (text, products) => {
   const rows = [];
   for (let i=0;i<lines.length;i++) {
     const line = lines[i];
-    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!)?(?=$|\s|[|,;:])/i);
+    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i);
     if (!sizeMatch) continue;
     const size = Number(sizeMatch[1].replace(/S/gi,'5'));
     const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
