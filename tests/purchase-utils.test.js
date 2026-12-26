@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSupplierBill, calculatePurchaseCosts, validateSupplierPurchase, matchSupplierProduct } from '../src/purchase-utils.js';
+import { parseSupplierBill, calculatePurchaseCosts, validateSupplierPurchase, matchSupplierProduct, moneyToNumber } from '../src/purchase-utils.js';
 
 const products = [
   { id: 'hay-500', name: 'Haywards 2000 500ml', brand: 'Haywards 2000', size_ml: 500, case_capacity: 24 },
@@ -16,11 +16,11 @@ test('tax invoice parser reads sample-style supplier, invoice, date, cases, rate
     'YASH BEER SHOP DARWAH',
     'Inv No : B-2863',
     'Date : 12-12-2026',
-    'HAYWARDS 2000 STRONG CAN BEER 1309 11/26 500ml 30 0 125 2770 83100',
+    'HAYWARDS 2000 STRONG CAN BEER 1309 11/26 500ml 0 125 2770 83100',
     'Handling Charges 540.00',
     'Charges @2% 1673.00',
     'Other Charges 10.00',
-    'Bill Amt : 85323.00'
+    'Vehicle No: MH-29-BE-5474 30 0 Bill Amt : 85323,00'
   ].join('\n');
   const parsed = parseSupplierBill(text, products);
   assert.equal(parsed.supplier, 'KRESCENT SOFT-SKILLS PVT LTD');
@@ -75,4 +75,23 @@ test('ambiguous same-size product matches remain unmatched', () => {
     { id: 'b', name: 'King 500ml Premium', brand: 'King', size_ml: 500 }
   ];
   assert.equal(matchSupplierProduct('King Strong Premium', 500, ambiguous), null);
+});
+
+test('converts a per-bottle rate to the matching case rate when the line amount proves the unit', () => {
+  const text = [
+    'KRESCENT SOFT-SKILLS PVT LTD',
+    'Inv No: B-2864',
+    'Date: 13-12-2026',
+    'HAYWARDS 2000 STRONG CAN BEER 500ml 30 0 115.42 83100.00',
+    'Bill Amt: 83100.00'
+  ].join('\\n');
+  const parsed = parseSupplierBill(text, products);
+  assert.equal(parsed.rows[0].cases, 30);
+  assert.equal(parsed.rows[0].rate_per_case, 2770.08);
+  assert.match(parsed.rows[0].confidence, /per bottle/);
+});
+
+test('reads decimal comma currency without treating the cents as thousands', () => {
+  assert.equal(moneyToNumber('85323,00'), 85323);
+  assert.equal(moneyToNumber('83,100.00'), 83100);
 });
