@@ -92,7 +92,7 @@ const parseBill = (text, products) => {
 export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=()=>{}}) {
   const [open,setOpen]=useState(false),[mode,setMode]=useState('menu'),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[rotation,setRotation]=useState(0),[cropMargin,setCropMargin]=useState(2.5);
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [supplier,setSupplier]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[invoiceDate,setInvoiceDate]=useState(''),[documentType,setDocumentType]=useState('invoice');
+  const [supplier,setSupplier]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[invoiceDate,setInvoiceDate]=useState(''),[documentType,setDocumentType]=useState('invoice'),[documentTypeVerified,setDocumentTypeVerified]=useState(false);
   const [totalAmount,setTotalAmount]=useState(''),[additionalCharges,setAdditionalCharges]=useState('0'),[notes,setNotes]=useState(''),[rows,setRows]=useState([]),[history,setHistory]=useState([]);
   const [rawText,setRawText]=useState('');
   const inputRef=useRef(null),workerRef=useRef(null),canvasRef=useRef(null),reviewRef=useRef(null);
@@ -109,7 +109,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     }
     return next;
   }));
-  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setCropMargin(2.5);setSupplier('');setInvoiceNumber('');setInvoiceDate('');setDocumentType('invoice');setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
+  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setCropMargin(2.5);setSupplier('');setInvoiceNumber('');setInvoiceDate('');setDocumentType('invoice');setDocumentTypeVerified(false);setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
   const chooseFile=e=>{const selected=e.target.files?.[0];if(!selected)return;if(!selected.type.startsWith('image/')){setError('Please choose an image file.');return;}if(selected.size>15*1024*1024){setError('Image is too large. Choose a photo under 15 MB.');return;}if(preview)URL.revokeObjectURL(preview);setFile(selected);setPreview(URL.createObjectURL(selected));setRotation(0);setError('');setMode('capture');e.target.value='';};
   const getProcessedImage=async(crop=false)=>{
     if(!file)throw new Error('Choose or capture a bill photo first.');
@@ -149,7 +149,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
       setRawText(text);
       const parsed=parseBill(text,products);
       setSupplier(parsed.supplier);setInvoiceNumber(parsed.invoice_number);setInvoiceDate(parsed.invoice_date);
-      setDocumentType(parsed.document_type);setTotalAmount(parsed.total_amount?String(parsed.total_amount):'');
+      setDocumentType(parsed.document_type);setDocumentTypeVerified(false);setTotalAmount(parsed.total_amount?String(parsed.total_amount):'');
       const sum=parsed.rows.reduce((a,r)=>a+Number(r.product_amount||0),0);
       setAdditionalCharges(parsed.additional_charges>0?String(parsed.additional_charges.toFixed(2)):(parsed.total_amount>sum?String((parsed.total_amount-sum).toFixed(2)):'0'));
       setRows(parsed.rows);setMode('review');
@@ -168,6 +168,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
   const confirm=async()=>{
     if(!isAdmin) return setError('Only Super Admin can confirm supplier purchases.');
     if(!supplier.trim()||!invoiceNumber.trim()||!invoiceDate) return setError('Supplier, invoice number and invoice date are required.');
+    if(!documentTypeVerified) return setError('Check the original paper and confirm whether it is a Tax Invoice or Credit Memo before updating stock.');
     if(duplicateMatch) return setError('This supplier and invoice number already exist in Purchase History. Stock was not changed.');
     if(validRows.length!==rows.length) return setError('Match every product and enter its quantity before confirming. Unmatched rows cannot update stock.');
     if(validRows.some(row=>Number(row.cases)<0||Number(row.bottles)<0||!Number.isFinite(Number(row.product_amount))||Number(row.product_amount)<0)) return setError('Check cases, bottles and product amounts.');
@@ -213,8 +214,9 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
             <label>Supplier<input value={supplier} onChange={e=>setSupplier(e.target.value)} placeholder="Supplier name"/></label>
             <label>Invoice / Memo No.<input value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} placeholder="Invoice number"/></label>
             <label>Date<input type="date" value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)}/></label>
-            <label>Document type<select value={documentType} onChange={e=>setDocumentType(e.target.value)}><option value="invoice">Tax Invoice — add Godown stock</option><option value="credit_memo">Credit Memo — reduce Godown stock</option></select></label>
+            <label>Document type<select value={documentType} onChange={e=>{setDocumentType(e.target.value);setDocumentTypeVerified(false);}}><option value="invoice">Tax Invoice — add Godown stock</option><option value="credit_memo">Credit Memo — reduce Godown stock</option></select></label>
           </div>
+          <label className="purchase-document-check"><input type="checkbox" checked={documentTypeVerified} onChange={e=>setDocumentTypeVerified(e.target.checked)}/> I checked the original paper and verified its document type.</label>
           {documentType==='credit_memo'&&<div className="purchase-alert warning"><AlertTriangle size={16}/>Credit Memo mode reduces Godown stock for the quantities below. It does not change purchase cost. Check the return quantities carefully.</div>}
           <div className="purchase-lines-head"><div><b>Product lines</b><small>{rows.length} detected / entered · {validRows.length} matched</small></div><button className="secondary" onClick={addManualRow}><Plus size={15}/> Add product</button></div>
           <div className="purchase-table-wrap"><table className="purchase-table"><thead><tr><th>Product / Match</th><th>Size</th><th>Cases</th><th>Loose</th><th>Rate / Case</th><th>Amount</th><th></th></tr></thead><tbody>
