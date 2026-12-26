@@ -40,7 +40,7 @@ const parseBill = (text, products) => {
   const rows = [];
   for (let i=0;i<lines.length;i++) {
     const line = lines[i];
-    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!|\\|)?(?=$|\\s|[|,;:])/i);
+    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!)?(?=$|\s|[|,;:])/i);
     if (!sizeMatch) continue;
     const size = Number(sizeMatch[1].replace(/S/gi,'5'));
     const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
@@ -66,7 +66,7 @@ const parseBill = (text, products) => {
   const totalMatch = String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
   const decimalAmounts=(String(text).match(/\b\d[\d,]*\.\d{2}\b/g)||[]).map(numberFrom);
   const total = totalMatch ? numberFrom(totalMatch[1]) : Math.max(0,...decimalAmounts);
-  const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!|\\|)?(?=$|\\s|[|,;:])/i.test(line));
+  const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!)?(?=$|\s|[|,;:])/i.test(line));
   const totalLineIndex = lines.findIndex(line=>/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
   let additionalCharges = 0;
   if(firstRowIndex>=0 && totalLineIndex>firstRowIndex){
