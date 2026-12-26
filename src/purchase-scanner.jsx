@@ -65,7 +65,7 @@ const parseBill = (text, products) => {
     });
   }
   const totalMatch = String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
-  const total = totalMatch ? numberFrom(totalMatch[1]) : 0;
+  const decimalAmounts=(String(text).match(/\\b\\d[\\d,]*\\.\\d{2}\\b/g)||[]).map(numberFrom);\n  const total = totalMatch ? numberFrom(totalMatch[1]) : Math.max(0,...decimalAmounts);
   const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|500|650|750|1000)\s*ml\b/i.test(line));
   const totalLineIndex = lines.findIndex(line=>/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
   let additionalCharges = 0;
