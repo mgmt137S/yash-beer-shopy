@@ -110,6 +110,7 @@ export function parseSupplierBill(text, products = []) {
     } else if (values.length === 4) {
       cases = Math.round(values[0]);
       bottles = Math.round(values[1]);
+      rate = values[2];
       amount = values[3];
       uncertain = true;
     } else if (values.length === 3) {
