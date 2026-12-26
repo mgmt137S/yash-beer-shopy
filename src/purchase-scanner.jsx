@@ -61,7 +61,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
       await worker.setParameters({tessedit_pageseg_mode:'6'});
       const tableBlob=await getTableCrop(imageBlob);
       const tableResult=await worker.recognize(tableBlob);
-      const text=[fullResult.data?.text||'',tableResult.data?.text||''].filter(Boolean).join('\n');
+      const text=[fullResult.data?.text||'',tableResult.data?.text||''].filter(Boolean).join('\n[[TABLE OCR]]\n');
       setRawText(text);
       const parsed=parseBill(text,products);
       setSupplier(parsed.supplier);setInvoiceNumber(parsed.invoice_number);setInvoiceDate(parsed.invoice_date);
