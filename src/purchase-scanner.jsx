@@ -73,7 +73,7 @@ const parseBill = (text, products) => {
 export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=()=>{}}) {
   const [open,setOpen]=useState(false),[mode,setMode]=useState('menu'),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[rotation,setRotation]=useState(0);
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [supplier,setSupplier]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[invoiceDate,setInvoiceDate]=useState(dateToday()),[documentType,setDocumentType]=useState('invoice');
+  const [supplier,setSupplier]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[invoiceDate,setInvoiceDate]=useState(''),[documentType,setDocumentType]=useState('invoice');
   const [totalAmount,setTotalAmount]=useState(''),[additionalCharges,setAdditionalCharges]=useState('0'),[notes,setNotes]=useState(''),[rows,setRows]=useState([]),[history,setHistory]=useState([]);
   const [rawText,setRawText]=useState('');
   const inputRef=useRef(null),workerRef=useRef(null),canvasRef=useRef(null);
@@ -82,7 +82,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
   const validRows=rows.filter(row=>row.product_id && (Number(row.cases)>0 || Number(row.bottles)>0));
   const duplicateMatch=history.find(item=>clean(item.supplier)===clean(supplier)&&clean(item.invoice_number)===clean(invoiceNumber));
   const updateRow=(id,patch)=>setRows(current=>current.map(row=>row.id===id?{...row,...patch}:row));
-  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setSupplier('');setInvoiceNumber('');setInvoiceDate(dateToday());setDocumentType('invoice');setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
+  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setSupplier('');setInvoiceNumber('');setInvoiceDate('');setDocumentType('invoice');setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
   const chooseFile=e=>{const selected=e.target.files?.[0];if(!selected)return;if(!selected.type.startsWith('image/')){setError('Please choose an image file.');return;}if(selected.size>15*1024*1024){setError('Image is too large. Choose a photo under 15 MB.');return;}if(preview)URL.revokeObjectURL(preview);setFile(selected);setPreview(URL.createObjectURL(selected));setRotation(0);setError('');setMode('capture');e.target.value='';};
   const getProcessedImage=async(crop=false)=>{
     if(!file)throw new Error('Choose or capture a bill photo first.');
@@ -146,7 +146,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
   };
   if(!isAdmin)return null;
   return <>
-    <button type="button" className="secondary purchase-scan-trigger" onClick={()=>{setOpen(true);setMode('menu');setError('');loadHistory().catch(()=>{});}} title="Scan supplier bill"><ScanLine size={16}/><span>Scan Bill</span></button>
+    <button type="button" className="secondary purchase-scan-trigger" onClick={()=>{setOpen(true);setMode('menu');setError('');supabase.from('purchase_invoices').select('*').order('invoice_date',{ascending:false}).limit(50).then(({data})=>setHistory(data||[]));}} title="Scan supplier bill"><ScanLine size={16}/><span>Scan Bill</span></button>
     {open&&<div className="purchase-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy){setOpen(false);clearDraft();}}}>
       <section className="purchase-modal" role="dialog" aria-modal="true" aria-label="Smart purchase entry">
         <div className="purchase-modal-head"><div><small>YASH BEER SHOP</small><h2>Smart Purchase Entry</h2></div><button className="icon-btn" onClick={()=>{setOpen(false);clearDraft()}} aria-label="Close"><X size={19}/></button></div>
@@ -180,7 +180,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
               <td><input className="tiny-number" type="number" min="0" value={row.cases} onChange={e=>updateRow(row.id,{cases:e.target.value})}/></td>
               <td><input className="tiny-number" type="number" min="0" value={row.bottles} onChange={e=>updateRow(row.id,{bottles:e.target.value})}/></td>
               <td><input className="tiny-number" type="number" min="0" step=".01" value={row.rate_per_case} onChange={e=>updateRow(row.id,{rate_per_case:e.target.value})}/></td>
-              <td><input className="tiny-number" type="number" min="0" step=".01" value={row.product_amount} onChange={e=>updateRow(row.id,{product_amount:e.target.value})}/><small>{product&&capacity?money(landed)+' / bottle landed':''}</small></td>
+              <td><input className="tiny-number" type="number" min="0" step=".01" value={row.product_amount} onChange={e=>updateRow(row.id,{product_amount:e.target.value})}/><small>{product&&capacity?'Basic '+money(numberFrom(row.rate_per_case)/capacity)+' / bottle · Landed '+money(landed*capacity)+' / case · '+money(landed)+' / bottle':''}</small></td>
               <td><button className="icon-btn" onClick={()=>setRows(current=>current.filter(x=>x.id!==row.id))} aria-label="Remove line"><Trash2 size={15}/></button></td>
             </tr>})}
             {!rows.length&&<tr><td colSpan="7">No product lines detected. Add a product manually.</td></tr>}
