@@ -40,9 +40,9 @@ const parseBill = (text, products) => {
   const rows = [];
   for (let i=0;i<lines.length;i++) {
     const line = lines[i];
-    const sizeMatch = line.match(/\b(180|250|330|375|500|650|750|1000)\s*ml\b/i);
+    const sizeMatch = line.match(/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!|\\|)?(?=$|\\s|[|,;:])/i);
     if (!sizeMatch) continue;
-    const size = Number(sizeMatch[1]);
+    const size = Number(sizeMatch[1].replace(/S/gi,'5'));
     const values = (line.slice((sizeMatch.index||0)+sizeMatch[0].length).match(/\d[\d,]*(?:\.\d{1,2})?/g)||[]).map(numberFrom);
     let cases = 0, bottles = 0, rate = 0, amount = 0, uncertain = false;
     if (values.length >= 5) {
@@ -59,17 +59,14 @@ const parseBill = (text, products) => {
     const namePart = line.slice(0,sizeMatch.index).replace(/[|:;]+$/,'').trim();
     const product = matchProduct(namePart,size,products);
     if (!namePart || (!cases && !bottles && !amount)) continue;
-    rows.push({
-      id:'line-'+i, extracted_name:namePart, product_id:product?.id || '',
-      size_ml:size, cases, bottles, rate_per_case:rate,
-      product_amount:amount, matched:!!product, uncertain,
-      confidence:product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually'
-    });
+    const candidate={id:'line-'+i,extracted_name:namePart,product_id:product?.id||'',size_ml:size,cases,bottles,rate_per_case:rate,product_amount:amount,matched:!!product,uncertain,confidence:product?(uncertain?'Possible match — quantity / rate needs verification':'Matched by product name and exact size'):'Unmatched product — select manually'};
+    const duplicate=rows.findIndex(row=>row.size_ml===size&&clean(row.extracted_name)===clean(namePart));
+    if(duplicate<0)rows.push(candidate);else if(rows[duplicate].uncertain&&!candidate.uncertain)rows[duplicate]=candidate;
   }
   const totalMatch = String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
   const decimalAmounts=(String(text).match(/\b\d[\d,]*\.\d{2}\b/g)||[]).map(numberFrom);
   const total = totalMatch ? numberFrom(totalMatch[1]) : Math.max(0,...decimalAmounts);
-  const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|500|650|750|1000)\s*ml\b/i.test(line));
+  const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|1|!|\\|)?(?=$|\\s|[|,;:])/i.test(line));
   const totalLineIndex = lines.findIndex(line=>/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
   let additionalCharges = 0;
   if(firstRowIndex>=0 && totalLineIndex>firstRowIndex){
@@ -129,6 +126,18 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
   };
   const rotate=()=>setRotation(value=>(value+90)%360);
+  const getTableCrop = async blob => {
+    const url=URL.createObjectURL(blob);
+    try{
+      const image=new Image();image.src=url;
+      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Could not prepare the bill table crop.'))});
+      const sx=Math.round(image.width*.025),sy=Math.round(image.height*.18);
+      const sw=Math.round(image.width*.95),sh=Math.round(image.height*.60);
+      const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=Math.round(2000*sh/sw);
+      canvas.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+      return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));
+    }finally{URL.revokeObjectURL(url)}
+  };
   const cropAndRecognize=async()=>{
     setBusy(true);setError('');setProgress('Preparing image locally…');
     try{
@@ -136,8 +145,12 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
       setProgress('Reading bill on this device. The photo is not uploaded…');
       const worker=await createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')setProgress('Reading bill… '+Math.round((m.progress||0)*100)+'%')}});
       workerRef.current=worker;
-      const result=await worker.recognize(imageBlob);
-      const text=result.data?.text||'';setRawText(text);
+      const fullResult=await worker.recognize(imageBlob);
+      await worker.setParameters({tessedit_pageseg_mode:'6'});
+      const tableBlob=await getTableCrop(imageBlob);
+      const tableResult=await worker.recognize(tableBlob);
+      const text=[fullResult.data?.text||'',tableResult.data?.text||''].filter(Boolean).join('\n');
+      setRawText(text);
       const parsed=parseBill(text,products);
       setSupplier(parsed.supplier);setInvoiceNumber(parsed.invoice_number);setInvoiceDate(parsed.invoice_date);
       setDocumentType(parsed.document_type);setTotalAmount(parsed.total_amount?String(parsed.total_amount):'');
@@ -146,7 +159,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
       setRows(parsed.rows);setMode('review');
       setNotice(parsed.rows.length?'OCR finished. Review every field before confirming.':'Text was read, but no product rows were confidently detected. Add product lines manually.');
       await worker.terminate();workerRef.current=null;
-    }catch(e){setError(e?.message||'OCR could not read this photo. You can enter the bill manually.');setMode('review');}
+    }catch(e){if(workerRef.current){await workerRef.current.terminate().catch(()=>{});workerRef.current=null;}setError(e?.message||'OCR could not read this photo. You can enter the bill manually.');setMode('review');}
     finally{setBusy(false);setProgress('')}
   };
   const addManualRow=()=>setRows(current=>[...current,{id:'manual-'+Date.now(),extracted_name:'',product_id:'',size_ml:'',cases:0,bottles:0,rate_per_case:0,product_amount:0,matched:false,confidence:'Manual entry — choose a product'}]);
