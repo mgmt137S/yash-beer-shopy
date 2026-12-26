@@ -82,9 +82,9 @@ test('converts a per-bottle rate to the matching case rate when the line amount 
     'KRESCENT SOFT-SKILLS PVT LTD',
     'Inv No: B-2864',
     'Date: 13-12-2026',
-    'HAYWARDS 2000 STRONG CAN BEER 500ml 30 0 115.42 83100.00',
+    'HAYWARDS 2000 STRONG CAN BEER 500ml 30 0 125 115.42 83100.00',
     'Bill Amt: 83100.00'
-  ].join('\\n');
+  ].join('\n');
   const parsed = parseSupplierBill(text, products);
   assert.equal(parsed.rows[0].cases, 30);
   assert.equal(parsed.rows[0].rate_per_case, 2770.08);
