@@ -27,7 +27,7 @@ export function matchSupplierProduct(line, size, products = []) {
       .split(/[^a-z0-9]+/)
       .filter(token => token && !['beer', 'strong', 'can', 'bottle', 'premium', 'lager'].includes(token));
     const allTokens = tokens.length > 0 && tokens.every(token =>
-      source.includes(token) || (token.length > 5 && source.includes(token.slice(1)))
+      source.includes(token) || (token.length > 5 && (source.includes(token.slice(1)) || source.includes(token.slice(-5))))
     );
     return {
       product,
@@ -71,8 +71,15 @@ const inferRatePerCase = row => {
     row.uncertain = true;
     row.confidence = 'Rate appears per bottle; converted to case rate — verify';
   } else if (!caseFits && !bottleFits) {
-    row.uncertain = true;
-    row.confidence = 'Rate / amount do not reconcile — verify manually';
+    if (row.amount_line_derived && capacity > 0) {
+      const effectiveCases = cases + bottles / capacity;
+      row.rate_per_case = Number((amount / effectiveCases).toFixed(2));
+      row.uncertain = true;
+      row.confidence = 'Case rate calculated from printed product amount and quantity — verify';
+    } else {
+      row.uncertain = true;
+      row.confidence = 'Rate / amount do not reconcile — verify manually';
+    }
   }
   return row;
 };
@@ -156,7 +163,10 @@ export function parseSupplierBill(text, products = []) {
        (Number(existing.cases) === Number(row.cases) && Number(existing.bottles) === Number(row.bottles)))
     );
     if (duplicate < 0) rows.push(row);
-    else if (rowQuality(row) > rowQuality(rows[duplicate])) rows[duplicate] = row;
+    else if (rowQuality(row) > rowQuality(rows[duplicate])) {
+      const previous = rows[duplicate];
+      rows[duplicate] = { ...row, extracted_name: previous.product_id ? previous.extracted_name : row.extracted_name, product_id: previous.product_id || row.product_id, matched: Boolean(previous.product_id || row.product_id), case_capacity: previous.case_capacity || row.case_capacity };
+    }
   }
 
   const totalMatch = source.match(/(?:bill\s*amt|bill\s*amount|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+(?:[.,]\d{2})?)/i);
@@ -172,6 +182,17 @@ export function parseSupplierBill(text, products = []) {
       rows[0].bottles = Number(footer[2]);
       rows[0].uncertain = true;
       rows[0].confidence = 'Quantity cross-checked with invoice footer — verify';
+    }
+    const printedAmounts = lines
+      .filter(line => /(amount|amt|ount)/i.test(line) && !/(bill\s*amt|grand\s*total|net\s*payable)/i.test(line))
+      .flatMap(line => (line.match(/\d[\d,]*(?:[.,]\d{1,2})?/g) || []).map(moneyToNumber))
+      .filter(value => value > 0 && (total <= 0 || value < total));
+    const printedProductAmount = Math.max(0, ...printedAmounts);
+    if (printedProductAmount > 0) {
+      rows[0].product_amount = printedProductAmount;
+      rows[0].amount_line_derived = true;
+      rows[0].uncertain = true;
+      rows[0].confidence = 'Product amount read from a separate invoice amount line — verify';
     }
     const capacity = Number(rows[0].case_capacity || 0);
     const effectiveCases = capacity > 0
