@@ -1,6 +1,6 @@
 export const moneyToNumber = value => {
-  const raw = String(value ?? '').replace(/[₹\\s]/g, '');
-  const normalized = /^\\d+,\\d{2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
+  const raw = String(value ?? '').replace(/[₹\s]/g, '');
+  const normalized = /^\d+,\d{2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
   const number = Number(normalized);
   return Number.isFinite(number) ? number : 0;
 };
@@ -17,16 +17,16 @@ export function matchSupplierProduct(line, size, products = []) {
   if (!scored.length || (scored[1] && scored[0].score === scored[1].score)) return null;
   return scored[0].product;
 }
-const sizePattern = /\\b(180|250|330|375|[5S]00|650|750|1000)\\s*m(?:l|i|1|!)?(?=$|\\s|[|,;:])/i;
+const sizePattern = /\b(180|250|330|375|[5S]00|650|750|1000)\s*m(?:l|i|1|!)?(?=$|\s|[|,;:])/i;
 export function parseSupplierBill(text, products = []) {
-  const source = String(text || ''), lines = source.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
-  const credit = /credit\\s*(memo|note)/i.test(source), rows = [];
+  const source = String(text || ''), lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const credit = /credit\s*(memo|note)/i.test(source), rows = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index], sizeMatch = line.match(sizePattern);
     if (!sizeMatch) continue;
     const size = Number(sizeMatch[1].replace(/S/gi, '5'));
     const tail = line.slice((sizeMatch.index || 0) + sizeMatch[0].length);
-    const values = (tail.match(/\\d[\\d,]*(?:\\.\\d{1,2})?/g) || []).map(moneyToNumber);
+    const values = (tail.match(/\d[\d,]*(?:\.\d{1,2})?/g) || []).map(moneyToNumber);
     let cases = 0, bottles = 0, rate = 0, amount = 0, uncertain = false;
     if (values.length >= 5) { cases = Math.round(values[0]); bottles = Math.round(values[1]); rate = values.at(-2); amount = values.at(-1); }
     else if (values.length === 4) { cases = Math.round(values[0]); bottles = Math.round(values[1]); rate = values[2]; amount = values[3]; uncertain = true; }
@@ -40,15 +40,15 @@ export function parseSupplierBill(text, products = []) {
     const duplicate = rows.findIndex(existing => existing.size_ml === size && ((product?.id && existing.product_id === product.id) || cleanProductText(existing.extracted_name) === cleanProductText(name)));
     if (duplicate < 0) rows.push(row); else if (rows[duplicate].uncertain && !row.uncertain) rows[duplicate] = row;
   }
-  const totalMatch = source.match(/(?:bill\\s*amt|bill\\s*amount|net\\s*amount|grand\\s*total|total\\s*amount|net\\s*payable)\\s*[: ]*₹?\\s*([\\d,]+\\.\\d{2})/i);
+  const totalMatch = source.match(/(?:bill\s*amt|bill\s*amount|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
   const total = totalMatch ? moneyToNumber(totalMatch[1]) : 0;
   const subtotal = rows.reduce((sum, row) => sum + row.product_amount, 0);
   const additionalCharges = total > subtotal ? Number((total - subtotal).toFixed(2)) : 0;
-  const invoiceNumber = source.match(/(?:invoice\\s*(?:no|number)|inv\\s*no|bill\\s*no)\\s*[:#.-]?\\s*([a-z0-9/-]+)/i)?.[1]?.replace(/[.,;:]$/, '') || '';
-  const dateMatch = source.match(/\\b(\\d{1,2})[\\/-](\\d{1,2})[\\/-](20\\d{2})\\b/);
+  const invoiceNumber = source.match(/(?:invoice\s*(?:no|number)|inv\s*no|bill\s*no)\s*[:#.-]?\s*([a-z0-9/-]+)/i)?.[1]?.replace(/[.,;:]$/, '') || '';
+  const dateMatch = source.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
   const invoiceDate = dateMatch ? dateMatch[3] + '-' + dateMatch[2].padStart(2,'0') + '-' + dateMatch[1].padStart(2,'0') : '';
-  const supplier = lines.find(line => /^(?:m\\/s\\.?|messrs\\.?)\\s+/i.test(line) && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licen[cs]e/i.test(line))
-    || lines.find(line => /\\b(pvt\\.?\\s*ltd|private\\s+limited|\\bltd\\.?|distributors|distributor|beverages|breweries|spirits)\\b/i.test(line) && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licen[cs]e/i.test(line)) || '';
+  const supplier = lines.find(line => /^(?:m\/s\.?|messrs\.?)\s+/i.test(line) && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licen[cs]e/i.test(line))
+    || lines.find(line => /\b(pvt\.?\s*ltd|private\s+limited|\bltd\.?|distributors|distributor|beverages|breweries|spirits)\b/i.test(line) && !/tax invoice|credit memo|invoice no|date|pan no|vat tin|fssai|licen[cs]e/i.test(line)) || '';
   return { supplier, invoice_number: invoiceNumber, invoice_date: invoiceDate, document_type: credit ? 'credit_memo' : 'invoice', total_amount: total, additional_charges: additionalCharges, rows, raw_text: source, warnings: [...(!supplier ? ['Supplier name needs manual verification'] : []), ...(!invoiceNumber ? ['Invoice / memo number was not detected'] : []), ...(!invoiceDate ? ['Invoice date was not detected'] : []), ...(!total ? ['Final invoice amount was not detected'] : []), ...(!rows.length ? ['No product rows were detected'] : [])] };
 }
 export function calculatePurchaseCosts({ productAmount, additionalCharges = 0, subtotal = 0, quantity = 0, caseCapacity = 0, ratePerCase = 0 }) {
