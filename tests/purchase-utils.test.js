@@ -110,3 +110,32 @@ test('repeated product lines with different batches or quantities are preserved'
   assert.equal(parsed.rows[0].product_id, 'hay-500');
   assert.equal(parsed.rows[1].cases, 2);
 });
+
+test('merges full-page product name with table OCR quantity, rate and separate amount line', () => {
+  const text = [
+    'TAX INVOICE',
+    'KRESCENT SOFT-SKILLS PVT LTD',
+    'Inv No : B-2863',
+    'Date : 12-12-2026',
+    'HAYWARDS 2000 STRONG CAN BEER 1309 11/26 500ml 39 0 428 arr 63100',
+    'Amount : 3100.00',
+    'Handling Charges 540,00',
+    'Charges @2% 1673.00',
+    'Other Charges 10.00',
+    'Vehicle No: MH-29-BE-5474 30 0 Bill Amt :',
+    '85323.00',
+    '[[TABLE OCR]]',
+    'BB Awards 2000 Strong CAN BEER 1309 11/26 500ml 30 To 125 2770 83t0d',
+    'Ount : 83100.00'
+  ].join('\n');
+  const parsed = parseSupplierBill(text, products);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].product_id, 'hay-500');
+  assert.match(parsed.rows[0].extracted_name, /HAYWARDS/i);
+  assert.equal(parsed.rows[0].cases, 30);
+  assert.equal(parsed.rows[0].bottles, 0);
+  assert.equal(parsed.rows[0].rate_per_case, 2770);
+  assert.equal(parsed.rows[0].product_amount, 83100);
+  assert.equal(parsed.total_amount, 85323);
+  assert.equal(parsed.additional_charges, 2223);
+});
