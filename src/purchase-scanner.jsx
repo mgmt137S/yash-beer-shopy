@@ -82,18 +82,26 @@ const parseBill = (text, products) => {
 };
 
 export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=()=>{}}) {
-  const [open,setOpen]=useState(false),[mode,setMode]=useState('menu'),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[rotation,setRotation]=useState(0);
+  const [open,setOpen]=useState(false),[mode,setMode]=useState('menu'),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[rotation,setRotation]=useState(0),[cropMargin,setCropMargin]=useState(2.5);
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [supplier,setSupplier]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[invoiceDate,setInvoiceDate]=useState(''),[documentType,setDocumentType]=useState('invoice');
   const [totalAmount,setTotalAmount]=useState(''),[additionalCharges,setAdditionalCharges]=useState('0'),[notes,setNotes]=useState(''),[rows,setRows]=useState([]),[history,setHistory]=useState([]);
   const [rawText,setRawText]=useState('');
-  const inputRef=useRef(null),workerRef=useRef(null),canvasRef=useRef(null);
+  const inputRef=useRef(null),workerRef=useRef(null),canvasRef=useRef(null),reviewRef=useRef(null);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);if(workerRef.current)workerRef.current.terminate().catch(()=>{})},[preview]);
   const subtotal=useMemo(()=>rows.reduce((sum,row)=>sum+numberFrom(row.product_amount),0),[rows]);
   const validRows=rows.filter(row=>row.product_id && (Number(row.cases)>0 || Number(row.bottles)>0));
   const duplicateMatch=history.find(item=>clean(item.supplier)===clean(supplier)&&clean(item.invoice_number)===clean(invoiceNumber));
-  const updateRow=(id,patch)=>setRows(current=>current.map(row=>row.id===id?{...row,...patch}:row));
-  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setSupplier('');setInvoiceNumber('');setInvoiceDate('');setDocumentType('invoice');setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
+  const updateRow=(id,patch)=>setRows(current=>current.map(row=>{
+    if(row.id!==id)return row;
+    const next={...row,...patch};
+    if(['cases','bottles','rate_per_case','product_id'].some(key=>Object.prototype.hasOwnProperty.call(patch,key))){
+      const product=products.find(p=>p.id===next.product_id),capacity=Number(product?.case_capacity||0),rate=numberFrom(next.rate_per_case);
+      if(capacity>0&&rate>0)next.product_amount=Number((rate*Number(next.cases||0)+(rate/capacity)*Number(next.bottles||0)).toFixed(2));
+    }
+    return next;
+  }));
+  const clearDraft=()=>{setFile(null);setPreview('');setRotation(0);setCropMargin(2.5);setSupplier('');setInvoiceNumber('');setInvoiceDate('');setDocumentType('invoice');setTotalAmount('');setAdditionalCharges('0');setNotes('');setRows([]);setRawText('');setError('');setNotice('');setProgress('')};
   const chooseFile=e=>{const selected=e.target.files?.[0];if(!selected)return;if(!selected.type.startsWith('image/')){setError('Please choose an image file.');return;}if(selected.size>15*1024*1024){setError('Image is too large. Choose a photo under 15 MB.');return;}if(preview)URL.revokeObjectURL(preview);setFile(selected);setPreview(URL.createObjectURL(selected));setRotation(0);setError('');setMode('capture');e.target.value='';};
   const getProcessedImage=async(crop=false)=>{
     if(!file)throw new Error('Choose or capture a bill photo first.');
@@ -102,7 +110,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     const width=sideways?image.height:image.width,height=sideways?image.width:image.height;
     canvas.width=width;canvas.height=height;
     const ctx=canvas.getContext('2d');ctx.translate(width/2,height/2);ctx.rotate(rotation*Math.PI/180);ctx.drawImage(image,-image.width/2,-image.height/2);
-    if(crop){const marginX=Math.round(width*.035),marginY=Math.round(height*.035),cropped=document.createElement('canvas');cropped.width=width-2*marginX;cropped.height=height-2*marginY;cropped.getContext('2d').drawImage(canvas,marginX,marginY,cropped.width,cropped.height,0,0,cropped.width,cropped.height);return await new Promise(resolve=>cropped.toBlob(resolve,'image/jpeg',.88));}
+    if(crop){const marginX=Math.round(width*cropMargin/100),marginY=Math.round(height*cropMargin/100),cropped=document.createElement('canvas');cropped.width=width-2*marginX;cropped.height=height-2*marginY;cropped.getContext('2d').drawImage(canvas,marginX,marginY,cropped.width,cropped.height,0,0,cropped.width,cropped.height);return await new Promise(resolve=>cropped.toBlob(resolve,'image/jpeg',.88));}
     return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
   };
   const rotate=()=>setRotation(value=>(value+90)%360);
@@ -158,6 +166,7 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
     if(documentType==='invoice'&&subtotal<=0) return setError('Product amount must be greater than zero.');
     const total=numberFrom(totalAmount),charges=numberFrom(additionalCharges);
     if(total<=0||charges<0) return setError('Enter a valid final invoice amount and non-negative additional charges.');
+    if(Math.abs(total-(subtotal+charges))>1) return setError('Product subtotal plus additional charges must match the final invoice amount. Correct the amounts before confirming.');
     const payload=validRows.map(row=>({product_id:row.product_id,size_ml:Number(row.size_ml),cases:Number(row.cases||0),bottles:Number(row.bottles||0),rate_per_case:numberFrom(row.rate_per_case),product_amount:numberFrom(row.product_amount)}));
     setBusy(true);setError('');
     try{
@@ -186,12 +195,12 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
         </div>}
         {mode==='capture'&&<div className="purchase-capture">
           {!preview?<><div className="purchase-upload-zone"><Camera size={32}/><b>Capture supplier bill</b><span>Use your phone camera or select an existing photo.</span><button className="primary" onClick={()=>inputRef.current?.click()}><Camera size={17}/> Open Camera / Gallery</button></div></>:
-          <><div className="purchase-image-wrap"><img src={preview} alt="Supplier bill preview" style={{transform:'rotate('+rotation+'deg)'}}/></div><div className="purchase-image-tools"><button className="secondary" onClick={rotate}><RotateCw size={16}/> Rotate</button><button className="secondary" onClick={()=>inputRef.current?.click()}><RefreshCw size={16}/> Retake / Change</button><button className="primary" disabled={busy} onClick={cropAndRecognize}>{busy?<LoaderCircle className="spin"/>:<ScanLine size={16}/>} Read Bill</button></div></>}
+          <><div className="purchase-image-wrap"><img src={preview} alt="Supplier bill preview" style={{transform:'rotate('+rotation+'deg)'}}/></div><div className="purchase-image-tools"><button className="secondary" onClick={rotate}><RotateCw size={16}/> Rotate</button><button className="secondary" onClick={()=>inputRef.current?.click()}><RefreshCw size={16}/> Retake / Change</button><button className="primary" disabled={busy} onClick={cropAndRecognize}>{busy?<LoaderCircle className="spin"/>:<ScanLine size={16}/>} Read Bill</button></div><label className="purchase-crop-control"><Crop size={15}/> Crop edges <input type="range" min="0" max="12" step="0.5" value={cropMargin} onChange={e=>setCropMargin(Number(e.target.value))}/><span>{cropMargin.toFixed(1)}%</span></label></>}
           <input ref={inputRef} hidden type="file" accept="image/*" capture="environment" onChange={chooseFile}/>
           {busy&&<p className="purchase-progress"><LoaderCircle className="spin" size={16}/>{progress}</p>}
           <p className="purchase-hint">Tip: keep the full invoice flat, bright and in focus. If OCR misses anything, you can type it manually.</p>
         </div>}
-        {mode==='review'&&<div className="purchase-review">
+        {mode==='review'&&<div className="purchase-review" ref={reviewRef}>
           <div className="purchase-form-grid">
             <label>Supplier<input value={supplier} onChange={e=>setSupplier(e.target.value)} placeholder="Supplier name"/></label>
             <label>Invoice / Memo No.<input value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} placeholder="Invoice number"/></label>
@@ -217,10 +226,10 @@ export function PurchaseBillScanner({supabase,products=[],isAdmin=false,onSaved=
             <label>Additional charges (₹)<input type="number" min="0" step=".01" value={additionalCharges} onChange={e=>setAdditionalCharges(e.target.value)}/></label>
             <label>Final invoice amount (₹)<input type="number" min="0" step=".01" value={totalAmount} onChange={e=>setTotalAmount(e.target.value)}/></label>
           </div>
-          <div className="purchase-cost-note">Landed unit cost = (product amount + proportionate additional charges) ÷ received bottles. Basic cost per case/bottle and landed cost are recalculated from the product's saved case capacity. Check taxes and charges before confirming.</div>
+          {totalAmount&&Math.abs(numberFrom(totalAmount)-(subtotal+numberFrom(additionalCharges)))>1&&<div className="purchase-alert warning"><AlertTriangle size={16}/>Amounts do not balance yet. Correct product amounts or additional charges before confirming.</div>}<div className="purchase-cost-note">Landed unit cost = (product amount + proportionate additional charges) ÷ received bottles. Basic cost per case/bottle and landed cost are recalculated from the product's saved case capacity. Check taxes and charges before confirming.</div>
           <label className="purchase-notes-label">Notes / charge details<input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Optional notes"/></label>
           {duplicateMatch&&<div className="purchase-alert error"><AlertTriangle size={16}/>Possible duplicate: this supplier and invoice number already exist.</div>}
-          <div className="purchase-review-actions"><button className="secondary" onClick={()=>setMode('capture')}>Back / Retake</button><button className="primary" disabled={busy||!validRows.length||!!duplicateMatch} onClick={confirm}>{busy?<LoaderCircle className="spin"/>:<CheckCircle2 size={17}/>} Confirm &amp; Update Stock</button></div>
+          <div className="purchase-review-actions"><button className="secondary" onClick={()=>reviewRef.current?.scrollTo({top:0,behavior:'smooth'})}>EDIT DETAILS</button><button className="primary" disabled={busy||!validRows.length||!!duplicateMatch} onClick={confirm}>{busy?<LoaderCircle className="spin"/>:<CheckCircle2 size={17}/>} Confirm &amp; Update Stock</button></div>
         </div>}
         {mode==='history'&&<div className="purchase-history"><div className="purchase-lines-head"><b>Purchase History</b><button className="secondary" onClick={loadHistory}><RefreshCw size={15}/> Refresh</button></div>{busy?<p>Loading…</p>:history.length?<div className="purchase-history-list">{history.map(item=><article key={item.id}><div><b>{item.supplier}</b><small>{item.invoice_number} · {item.invoice_date} · {item.document_type==='credit_memo'?'Credit Memo':'Tax Invoice'}</small><small>{(item.line_details||[]).map(line=>line.product_name+' × '+line.quantity_units).join(' · ')}</small></div><strong>{money(item.total_amount)}</strong></article>)}</div>:<p className="purchase-hint">No confirmed purchase documents yet.</p>}<button className="secondary" onClick={()=>setMode('menu')}>Back</button></div>}
       </section>
