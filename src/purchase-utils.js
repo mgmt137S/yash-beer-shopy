@@ -57,7 +57,16 @@ export function parseSupplierBill(text, products = []) {
       matched: Boolean(product), uncertain: uncertain || !product,
       confidence: product ? (uncertain ? 'Possible match — verify quantity and rate' : 'Matched by product name and exact size') : 'Unmatched product — select manually'
     };
-    const duplicate = rows.findIndex(existing => existing.size_ml === size && ((product?.id && existing.product_id === product.id) || cleanProductText(existing.extracted_name) === cleanProductText(name)));
+    // The full-page and table-crop OCR passes may return the same row twice.
+    // Deduplicate only identical line values; retain separate batches / repeated product lines.
+    const duplicate = rows.findIndex(existing =>
+      existing.size_ml === size &&
+      ((product?.id && existing.product_id === product.id) || cleanProductText(existing.extracted_name) === cleanProductText(name)) &&
+      Number(existing.cases) === Number(row.cases) &&
+      Number(existing.bottles) === Number(row.bottles) &&
+      Number(existing.rate_per_case) === Number(row.rate_per_case) &&
+      Number(existing.product_amount) === Number(row.product_amount)
+    );
     if (duplicate < 0) rows.push(row); else if (rows[duplicate].uncertain && !row.uncertain) rows[duplicate] = row;
   }
 
