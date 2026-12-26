@@ -88,7 +88,8 @@ const rowQuality = row =>
   (row.rate_per_case > 0 ? 1 : 0) +
   (row.product_amount > 0 ? 1 : 0) +
   (!row.uncertain ? 2 : 0) +
-  (row.product_id ? 1 : 0);
+  (row.product_id ? 1 : 0) +
+  (row.source_kind === 'table' ? 1 : 0);
 
 export function parseSupplierBill(text, products = []) {
   const source = String(text || '');
