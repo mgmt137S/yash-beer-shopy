@@ -6,8 +6,10 @@ const money = value => '₹' + Number(value || 0).toLocaleString('en-IN',{minimu
 const dateToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 const clean = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g,'');
 const numberFrom = value => {
-  const n = Number(String(value || '').replace(/[₹,\s]/g,''));
-  return Number.isFinite(n) ? n : 0;
+  const raw=String(value||'').replace(/[₹\s]/g,'');
+  const normalized=/^\d+,\d{2}$/.test(raw)?raw.replace(',','.'):raw.replace(/,/g,'');
+  const n=Number(normalized);
+  return Number.isFinite(n)?n:0;
 };
 const parseDate = text => {
   const m = String(text).match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
@@ -65,7 +67,8 @@ const parseBill = (text, products) => {
     });
   }
   const totalMatch = String(text).match(/(?:bill\s*amt|net\s*amount|grand\s*total|total\s*amount|net\s*payable)\s*[: ]*₹?\s*([\d,]+\.\d{2})/i);
-  const decimalAmounts=(String(text).match(/\\b\\d[\\d,]*\\.\\d{2}\\b/g)||[]).map(numberFrom);\n  const total = totalMatch ? numberFrom(totalMatch[1]) : Math.max(0,...decimalAmounts);
+  const decimalAmounts=(String(text).match(/\b\d[\d,]*\.\d{2}\b/g)||[]).map(numberFrom);
+  const total = totalMatch ? numberFrom(totalMatch[1]) : Math.max(0,...decimalAmounts);
   const firstRowIndex = lines.findIndex(line=>/\b(180|250|330|375|500|650|750|1000)\s*ml\b/i.test(line));
   const totalLineIndex = lines.findIndex(line=>/bill\s*amt|grand\s*total|net\s*payable/i.test(line));
   let additionalCharges = 0;
