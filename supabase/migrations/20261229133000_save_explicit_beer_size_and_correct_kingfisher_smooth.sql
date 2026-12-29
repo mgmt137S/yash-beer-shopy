@@ -34,7 +34,7 @@ BEGIN
     p_barcode_is_placeholder,p_initial_godown_quantity,p_initial_fridge_quantity
   );
   v_product_id := (v_result->>'product_id')::uuid;
-  v_brand := NULLIF(btrim(regexp_replace(btrim(p_name), '\\s*[0-9]{2,4}\\s*ml\\s*$', '', 'i')), '');
+  v_brand := NULLIF(btrim(regexp_replace(btrim(p_name), '[[:space:]]*[0-9]{2,4}[[:space:]]*ml[[:space:]]*$', '', 'i')), '');
 
   UPDATE public.products
   SET size_ml=p_size_ml,
